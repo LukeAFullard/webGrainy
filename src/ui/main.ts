@@ -35,6 +35,7 @@ import { ScreenWakeLock } from './wakeLock.js';
 import { DoneSignal, NOTIFY_PREF_KEY, requestNotifyPermission } from './doneSignal.js';
 import { loadAnalysisParams, saveAnalysisParams } from './savedSettings.js';
 import { renderTopbarHtml } from './panels/topbar.js';
+import { installTutorialPlayer } from './tutorialPlayer.js';
 import { renderLandingHtml, isWorkflowStepId } from './panels/landing.js';
 import { renderSidebarHtml, type StorageInfo } from './panels/sidebar.js';
 import { renderToolbarHtml } from './panels/toolbar.js';
@@ -891,6 +892,7 @@ function mountShell(): void {
   app.innerHTML = APP_SHELL_HTML;
 
   landingEl = document.getElementById('landing-shell')!;
+  installTutorialPlayer();
   topbarEl = document.getElementById('topbar')!;
   workspaceEl = document.getElementById('workspace-main')!;
   sidebarEl = document.getElementById('sidebar-left')!;

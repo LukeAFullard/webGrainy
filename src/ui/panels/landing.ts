@@ -512,15 +512,17 @@ function renderWorkflowStepCta(step: WorkflowStepSpec): string {
 
 /** The video tutorials, by chapter: each links to its YouTube page in a new tab. */
 function renderTutorialsSectionHtml(): string {
-  const link = (href: string, text: string): string =>
-    `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+  // A plain click plays the video in the app's player (tutorialPlayer.ts) where the browser can
+  // embed it; otherwise, or with a modifier key, the link opens YouTube in a new tab.
+  const link = (href: string, text: string, n: number): string =>
+    `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" data-tutorial="${n}">${esc(text)}</a>`;
   return `
     <section id="tutorials" class="landing-section" aria-labelledby="tutorials-heading">
       <div class="landing-section-header">
         <p class="landing-eyebrow">VIDEO TUTORIALS</p>
         <h2 id="tutorials-heading" class="landing-h2">Learn webGrainy in 25 short videos</h2>
         <p class="landing-section-sub">
-          Two to three minutes each, with a voiceover, from your first photo to GIS exports. The videos open on YouTube in a new tab.
+          Two to three minutes each, with a voiceover, from your first photo to GIS exports. Click a title to watch it here; the videos play from YouTube, and nothing is loaded from YouTube until you do.
         </p>
       </div>
       <div class="tutorials-grid">
@@ -528,7 +530,7 @@ function renderTutorialsSectionHtml(): string {
           (ch, i) => `<article class="tutorial-chapter">
             <h3><span class="tutorial-chapter-num">${i + 1}</span> ${esc(ch.title)}</h3>
             <ol class="tutorial-list" start="${ch.videos[0]!.n}">
-              ${ch.videos.map((v) => `<li>${link(tutorialVideoUrl(v), v.title)}</li>`).join('')}
+              ${ch.videos.map((v) => `<li>${link(tutorialVideoUrl(v), v.title, v.n)}</li>`).join('')}
             </ol>
           </article>`,
         ).join('')}

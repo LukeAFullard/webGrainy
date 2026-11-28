@@ -6,7 +6,7 @@
 
 webGrainy measures gravel and other coarse sediment from photos, entirely in the web browser. It runs the pretrained [ImageGrains 2.0](https://github.com/dmair1989/imagegrains) segmentation models (U-Net and Cellpose-SAM) with ONNX Runtime Web, outlines every grain, and reports grain-size distributions and statistics for single photos, whole sites, and sites compared over time.
 
-Photos and results never leave your device. The only network requests are the one-time downloads of the pinned, checksum-verified model files from Hugging Face; after that the app works offline.
+Photos and results never leave your device. The only network requests are the one-time downloads of the pinned, checksum-verified model files from Hugging Face, and a video tutorial from YouTube if you choose to play one; after that the app works offline.
 
 > **Status: first release, v0.1.0 (19 December 2026).** See [CHANGELOG.md](CHANGELOG.md). Results, file formats and settings may still change in later versions.
 
