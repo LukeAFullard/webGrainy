@@ -2,7 +2,7 @@
 
 # webGrainy — ImageGrains 2.0 in the browser
 
-**Live app:** <https://lukeafullard.github.io/webGrainy/>
+**Live app:** <https://lukeafullard.github.io/webGrainy/> · **Video tutorials:** [25 short videos on YouTube](https://www.youtube.com/playlist?list=PLGmpSTOJKOfQ)
 
 webGrainy measures gravel and other coarse sediment from photos, entirely in the web browser. It runs the pretrained [ImageGrains 2.0](https://github.com/dmair1989/imagegrains) segmentation models (U-Net and Cellpose-SAM) with ONNX Runtime Web, outlines every grain, and reports grain-size distributions and statistics for single photos, whole sites, and sites compared over time.
 

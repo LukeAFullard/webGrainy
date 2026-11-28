@@ -8,6 +8,7 @@
 import type { HelpKey } from '../help.js';
 import type { AppState, EditorToolMode, ModalKind, WorkflowStepId } from '../state.js';
 import { esc } from './html.js';
+import { TUTORIAL_CHAPTERS, TUTORIAL_PLAYLIST_URL, tutorialVideoUrl } from '../tutorialVideos.js';
 
 export interface LandingView {
   /** Whether the GPU was reset during this visit and CPU is active until reload. */
@@ -509,6 +510,36 @@ function renderWorkflowStepCta(step: WorkflowStepSpec): string {
   return `<button type="button" class="btn btn-primary" data-action="${esc(action)}"${toolAttr}>${esc(cta.label)}</button>`;
 }
 
+/** The video tutorials, by chapter: each links to its YouTube page in a new tab. */
+function renderTutorialsSectionHtml(): string {
+  const link = (href: string, text: string): string =>
+    `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+  return `
+    <section id="tutorials" class="landing-section" aria-labelledby="tutorials-heading">
+      <div class="landing-section-header">
+        <p class="landing-eyebrow">VIDEO TUTORIALS</p>
+        <h2 id="tutorials-heading" class="landing-h2">Learn webGrainy in 25 short videos</h2>
+        <p class="landing-section-sub">
+          Two to three minutes each, with a voiceover, from your first photo to GIS exports. The videos open on YouTube in a new tab.
+        </p>
+      </div>
+      <div class="tutorials-grid">
+        ${TUTORIAL_CHAPTERS.map(
+          (ch, i) => `<article class="tutorial-chapter">
+            <h3><span class="tutorial-chapter-num">${i + 1}</span> ${esc(ch.title)}</h3>
+            <ol class="tutorial-list" start="${ch.videos[0]!.n}">
+              ${ch.videos.map((v) => `<li>${link(tutorialVideoUrl(v), v.title)}</li>`).join('')}
+            </ol>
+          </article>`,
+        ).join('')}
+      </div>
+      <div class="landing-section-actions" style="margin-top:1rem;">
+        <a class="btn btn-primary" href="${esc(TUTORIAL_PLAYLIST_URL)}" target="_blank" rel="noopener noreferrer">Watch all on YouTube ↗</a>
+      </div>
+    </section>`;
+}
+
+
 export function renderWorkflowSectionHtml(activeStep: WorkflowStepId): string {
   const validActive: WorkflowStepId = isWorkflowStepId(activeStep) ? activeStep : 'calibrate';
   return `
@@ -614,6 +645,7 @@ export function renderLandingHtml(state: AppState, view: LandingView): string {
         </div>
 
         <nav class="landing-nav" aria-label="Landing page sections">
+          <a href="#tutorials" class="landing-nav-link">Video Tutorials</a>
           <a href="#workflow" class="landing-nav-link">How It Works</a>
           <a href="#capabilities" class="landing-nav-link">Features</a>
           <a href="#models" class="landing-nav-link">Models</a>
@@ -720,6 +752,9 @@ export function renderLandingHtml(state: AppState, view: LandingView): string {
           <p class="landing-pillar-desc">Fix merged or missed outlines by hand, combine multiple photos from a site, and save CSV tables, outlines, charts, printable reports, and project backups.</p>
         </div>
       </section>
+
+      <!-- Video tutorials (links to YouTube; nothing loads from YouTube until clicked) -->
+      ${renderTutorialsSectionHtml()}
 
       <!-- 5-Step Interactive Workflow Section -->
       ${renderWorkflowSectionHtml(state.landingStep)}

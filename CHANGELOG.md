@@ -317,5 +317,8 @@ First public release.
   that *Auto* uses them.
 - **The GPU check page is a development tool** and is no longer linked from the app, the help or the
   README (it is still built, and tells search engines not to index it).
+- **Video tutorials.** The overview page has a *Video Tutorials* section (and menu link) listing the
+  25 tutorials by chapter, and Help has a *Video tutorials* button. They are links to YouTube that open
+  in a new tab: nothing is loaded from YouTube until one is clicked.
 
 [0.1.0]: https://github.com/LukeAFullard/webGrainy/releases/tag/v0.1.0
