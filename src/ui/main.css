@@ -1239,7 +1239,7 @@ details.settings-block > summary {
   border: 1px solid var(--border);
   border-radius: 0.3rem;
   background: var(--bg-elevated);
-  color: var(--text-primary, inherit);
+  color: var(--text-primary);
   cursor: pointer;
 }
 .flag-item.active {
@@ -2287,6 +2287,65 @@ kbd {
 .tutorial-list a:focus-visible {
   color: var(--accent-hover);
   text-decoration: underline;
+}
+
+/* Video tutorial player (tutorialPlayer.ts): a dialog over the page */
+.tutorial-player {
+  width: min(960px, 94vw);
+  max-height: 94vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.tutorial-player::backdrop {
+  background: rgba(8, 12, 20, 0.72);
+}
+
+.tutorial-player-head,
+.tutorial-player-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+}
+
+.tutorial-player-head {
+  justify-content: space-between;
+  border-block-end: 1px solid var(--border);
+}
+
+.tutorial-player-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.tutorial-player-frame {
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.tutorial-player-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.tutorial-player-foot {
+  flex-wrap: wrap;
+  border-block-start: 1px solid var(--border);
+}
+
+.tutorial-player-note {
+  flex: 1;
+  min-width: 10rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
 
 .landing-section-actions {
