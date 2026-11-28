@@ -2236,6 +2236,59 @@ kbd {
   .landing-models-table td:nth-child(5)::before { content: var(--label-5); }
 }
 
+/* Video tutorials (links to YouTube) */
+.tutorials-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+
+.tutorial-chapter {
+  padding: 1.125rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.tutorial-chapter h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.tutorial-chapter-num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+
+.tutorial-list {
+  margin: 0;
+  padding-inline-start: 1.6rem;
+  font-size: 0.875rem;
+  line-height: 1.75;
+  color: var(--text-secondary);
+}
+
+.tutorial-list a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.tutorial-list a:hover,
+.tutorial-list a:focus-visible {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
 .landing-section-actions {
   display: flex;
   flex-wrap: wrap;
