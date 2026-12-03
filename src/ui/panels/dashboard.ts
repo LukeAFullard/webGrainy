@@ -17,6 +17,7 @@ import { getActivePhoto } from '../workspaceActions.js';
 import { scopeButtonsHtml } from './compare.js';
 import { chartBoxFor, esc, type ChartRegistry } from './html.js';
 import { photoCutoffs } from '../../modules/siteWorkspace.js';
+import { effectiveMinBaxisPx } from '../../modules/grainSize.js';
 import { adequacyCapNote } from '../../modules/siteAdequacy.js';
 import { DEFAULT_POSTPROCESS_OPTIONS } from '../../modules/postprocessCore.js';
 
@@ -101,7 +102,12 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
       );
       // The mm cutoff actually applied to this photo can be larger than its own detection limit:
       // the site's common cutoff (a coarser photo's limit) or the field-count cutoff.
-      const appliedMm = photoCutoffs(state.siteOptions, report, activePhoto?.photoId).minSizeMm;
+      const appliedMm = photoCutoffs(
+        state.siteOptions,
+        report,
+        activePhoto?.photoId,
+        activeSession.workingImage.effectiveScaleFactor,
+      ).minSizeMm;
       if (own && own.unit === 'mm' && appliedMm > own.value) {
         const fieldMm = state.siteOptions.minSizeMm ?? 0;
         return {
@@ -144,7 +150,16 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
     const sizeHist = isSite
       ? sizeHistogramFromWentworth((step === 0.5 ? report?.wentworthHistogram05Phi : report?.wentworthHistogram10Phi) ?? [], step)
       : activeSession
-        ? activeSession.getSizeHistogram(step, activeMetric, photoCutoffs(state.siteOptions, report, activePhoto?.photoId))
+        ? activeSession.getSizeHistogram(
+            step,
+            activeMetric,
+            photoCutoffs(
+              state.siteOptions,
+              report,
+              activePhoto?.photoId,
+              activeSession.workingImage.effectiveScaleFactor,
+            ),
+          )
         : sizeHistogramFromWentworth([], step);
     const detectionNoteHtml = detectionLimitInfo
       ? `<div class="${detectionLimitInfo.nearD16 || detectionLimitInfo.nearD5 ? 'warning-banner' : 'field-hint'}" style="margin-top:6px;">
@@ -270,7 +285,12 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
       ${chartBox('jackknife', 'Leave-one-photo-out influence on D50', (light) => renderJackknifeChartSvg(report?.jackknife ?? null, light), lightTheme)}
     `;
   } else if (state.dashboardTab === 'shape') {
-    const cutoffs = photoCutoffs(state.siteOptions, report, activePhoto?.photoId);
+    const cutoffs = photoCutoffs(
+      state.siteOptions,
+      report,
+      activePhoto?.photoId,
+      activeSession?.workingImage.effectiveScaleFactor,
+    );
     // Whole site: every pooled grain once. This photo: the same grains as its statistics (inside
     // the ROI, border rule and cutoffs applied), so n matches.
     const siteShape = isSite ? report?.shape ?? null : null;
@@ -290,7 +310,12 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
       <p class="field-hint">${isSite ? `Grain shape of the whole site (every counted grain once, n = ${siteShape?.n ?? 0}).` : 'Grain shape for this photo.'} The size distribution is on the PSD tab.</p>
     `;
   } else {
-    const cutoffs = photoCutoffs(state.siteOptions, report, activePhoto?.photoId);
+    const cutoffs = photoCutoffs(
+      state.siteOptions,
+      report,
+      activePhoto?.photoId,
+      activeSession?.workingImage.effectiveScaleFactor,
+    );
     const rose =
       isSite && report
         ? report.fabricRose
@@ -364,6 +389,20 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
       })()}
       ${(() => {
         if (isSite || !activeSession || !activePhoto) return '';
+        const prov = activeSession.getProvenance();
+        if (prov?.multiScale) {
+          const effScale = activeSession.workingImage.effectiveScaleFactor;
+          const scalesText = prov.multiScaleScales?.length
+            ? prov.multiScaleScales.map((s) => `${+s.toFixed(2)}×`).join(' → ')
+            : prov.multiScale;
+          const rawMinB = state.siteOptions.minBaxisPx ?? 15;
+          const effMinB = effectiveMinBaxisPx(rawMinB, effScale);
+          const cutoffText =
+            rawMinB > 0 && effScale > 1
+              ? ` · pixel cutoff ${rawMinB} working px (${effMinB.toFixed(1)} photo px)`
+              : '';
+          return `<div class="basis-banner">Multi-scale (${esc(scalesText)}${esc(cutoffText)})</div>`;
+        }
         const hint = activeSession.getFineGrainHint();
         if (hint.enlarged !== null) {
           return `<div class="basis-banner row-between" style="gap:8px;">

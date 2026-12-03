@@ -32,7 +32,7 @@ export const MAX_MULTI_SCALE_SIDE = 4096;
 
 /** Default side-length caps for each multi-scale mode. */
 export const DEFAULT_MULTI_SCALE_MAX_SIDE: Readonly<Record<Exclude<MultiScaleMode, 'off'>, number>> = {
-  '1x-2x': 2048,
+  '1x-2x': 4096,
   '1x-2x-4x': 4096,
 };
 

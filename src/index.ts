@@ -218,7 +218,7 @@ export {
 
 // Site statistics helpers used by the app, so scripted use gives the same numbers.
 export { weightedMidpointCdf, sizeAtCumulative, type WeightedCdf } from './modules/percentiles.js';
-export { grainSizeIn } from './modules/grainSize.js';
+export { grainSizeIn, effectiveMinBaxisPx, detectionLimitPx } from './modules/grainSize.js';
 export { photoDetectionLimitPx, grainStatsWeight, MAX_BOOTSTRAP_REPLICATES } from './modules/siteAnalysis.js';
 export { siteCutoffReason, grainPoolWeight, MAX_WOLMAN_POINTS, type SiteCutoffReason } from './modules/sitePooling.js';
 export { calibrateSiteInterval, MIN_PHOTOS_FOR_RELIABLE_CI, type SiteCiStatus } from './modules/siteUncertainty.js';

@@ -56,7 +56,7 @@ export const HELP_TOPICS = {
   multiScale: {
     title: 'Multi-scale analysis',
     group: 'Analysis',
-    what: 'Runs the model coarse-to-fine at several resolutions of the same photo (1× + 2× up to 2048 px, or 1× + 2× + 4× up to 4096 px) and fuses the outlines onto one mask. Works on any photo (no calibration or GeoTIFF needed). Large cobbles detected at 1× are protected so finer passes cannot lose or over-split them, while small pebbles missed at 1× are added from 2× and 4×. Tiles deep inside large cobbles are skipped on finer passes.',
+    what: 'Runs the model coarse-to-fine at several resolutions of the same photo (1× + 2×, or 1× + 2× + 4×, capped at 4096 px per side) and fuses the outlines onto one mask. Works on any photo (no calibration or GeoTIFF needed). Large cobbles detected at 1× are protected so finer passes cannot lose or over-split them, while small pebbles missed at 1× are added from 2× and 4×. When the finest pass upscales above 1×, the Min b-axis (px) pixel cutoff automatically applies in finest-pass working pixels so newly resolved fine pebbles are kept. Tiles deep inside large cobbles are skipped on finer passes.',
     default: 'Off (single scale — the tested benchmark configuration)',
     when: 'Turn on for poorly sorted / bimodal beds where large cobbles sit alongside fine gravel that vanishes at 1×, or when upscaling 2×/4× recovers small pebbles but loses large stones. Slower than single-scale (especially 1× + 2× + 4× on CPU); keep the same setting for all photos you compare. Recorded in every export.',
   },
@@ -217,7 +217,7 @@ export const HELP_TOPICS = {
   minBaxisPx: {
     title: 'Min b-axis (px)',
     group: 'Site statistics',
-    what: 'Grains smaller than this (in original photo pixels) are left out of both This photo and Whole site statistics because they are too small to measure reliably. Marked with an amber dot when "Mark edge/too-small grains" is on.',
+    what: 'Grains smaller than this (in original photo pixels at ≤ 1× scale, or in finest-pass working pixels when Multi-scale / enlargement upscales above 1×) are left out of both This photo and Whole site statistics because they are too small to measure reliably. Marked with an amber dot when "Mark edge/too-small grains" is on.',
     default: '15 px',
     when: 'Lower it (e.g. 10) for very sharp high-resolution photos. Raise it if small grains look unreliable. Applies immediately without re-analysing.',
   },

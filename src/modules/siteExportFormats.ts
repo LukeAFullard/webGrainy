@@ -3,6 +3,7 @@
  * Split out of siteAnalysis.ts, which re-exports the public parts.
  */
 import type { GrainMorphometrics } from '../types/index.js';
+import { effectiveMinBaxisPx } from './grainSize.js';
 import { extraStatsCsvRows } from './grainStatsExtra.js';
 import { computeExtendedMorphometrics, type ExtendedGrainMorphometrics } from './morphometricsExt.js';
 import { baseExportMetadata, csvBlob, csvCell, metadataCommentLines, metadataSummaryRows } from './provenance.js';
@@ -361,10 +362,10 @@ export function exportPooledGrainsCsv(
     if (w !== undefined && Number.isFinite(w)) return w;
     return counted === true ? 0 : '';
   };
-  const inclusion = (g: { id: number }): [string | boolean, string] => {
+  const inclusion = (g: { id: number }, photoMinBaxisPx: number): [string | boolean, string] => {
     if (report === undefined) return ['', ''];
     const grain = byId.get(g.id);
-    const reason = grain ? siteCutoffReason(grain, report.sizeMetric, report.minBaxisPx, report.dCutoffCommonMm) : null;
+    const reason = grain ? siteCutoffReason(grain, report.sizeMetric, photoMinBaxisPx, report.dCutoffCommonMm) : null;
     return [reason === null, reason ?? ''];
   };
 
@@ -378,6 +379,7 @@ export function exportPooledGrainsCsv(
     const excludeBorder = entry.session.getExcludeBorder();
     const borderFiltered = filterBorderGrains(res.grains, excludeBorder);
     const sWork = entry.session.workingImage.effectiveScaleFactor;
+    const photoMinBaxisPx = report !== undefined ? effectiveMinBaxisPx(report.minBaxisPx, sWork) : 0;
 
     const grains =
       entry.roiConfig !== undefined
@@ -403,6 +405,7 @@ export function exportPooledGrainsCsv(
     );
 
     for (const g of extGrains) {
+      const inc = inclusion(g, photoMinBaxisPx);
       lines.push(
         [
           csvCell(entry.photoId),
@@ -434,8 +437,8 @@ export function exportPooledGrainsCsv(
           g.maxFeretPx,
           g.minFeretMm ?? '',
           g.maxFeretMm ?? '',
-          ...inclusion(g),
-          weightCell(entry.photoId, g.id, inclusion(g)[0]),
+          ...inc,
+          weightCell(entry.photoId, g.id, inc[0]),
         ].join(','),
       );
     }

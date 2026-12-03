@@ -77,7 +77,12 @@ export function buildSiteGeoPackage(o: SiteGeoPackageInput): { bytes: Uint8Array
     const s = input.session;
     // A photo left out of the site contributes no grains to its statistics.
     const counted = input.included
-      ? s.countedGrainIds(metric, o.siteOptions ? photoCutoffs(o.siteOptions, o.report, input.photoId) : undefined)
+      ? s.countedGrainIds(
+          metric,
+          o.siteOptions
+            ? photoCutoffs(o.siteOptions, o.report, input.photoId, s.workingImage.effectiveScaleFactor)
+            : undefined,
+        )
       : new Set<number>();
     const fc: Fc =
       o.countedOnly && !input.included

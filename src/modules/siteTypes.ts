@@ -244,9 +244,11 @@ export interface PerPhotoSiteBreakdown {
   weightContributionPct: number;
   /**
    * Smallest resolvable grain size in original-photo px: the segmentation area floor at the
-   * photo's working resolution (or `minBaxisPx` if larger). Used for the harmonised cutoff.
+   * photo's working resolution (or effective `minBaxisPx` if larger). Used for the harmonised cutoff.
    */
   detectionLimitPx?: number;
+  /** Working-image scale factor (`workingWidth / originalWidth`) used when analysing this photo. */
+  effectiveScaleFactor?: number;
   outlierReasons: string[];
 }
 
