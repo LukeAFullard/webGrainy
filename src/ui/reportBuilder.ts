@@ -99,7 +99,10 @@ export async function buildPrintableReport(
     // one photo per row gets twice the pixels.
     const thumb = rec && options.includePhotos ? await photoThumbDataUrl(rec.imageBlob, options.photosPerRow === 1 ? 2400 : 1400) : undefined;
     const sess = st.sessions.get(p.photoId);
-    const counted = sess && (mode === 'wentworth' || mode === 'counted') ? sess.countedGrainIds(metric, photoCutoffs(st.siteOptions, report, p.photoId)) : new Set<number>();
+    const counted =
+      sess && (mode === 'wentworth' || mode === 'counted')
+        ? sess.countedGrainIds(metric, photoCutoffs(st.siteOptions, report, p.photoId, sess.workingImage.effectiveScaleFactor))
+        : new Set<number>();
     const overlay = sess && options.includePhotos && mode !== 'none' ? reportOverlaySvg(sess, mode, metric, counted, classesSeen) : undefined;
     photos.push({
       label: p.label,

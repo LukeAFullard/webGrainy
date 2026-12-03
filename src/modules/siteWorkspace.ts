@@ -3,6 +3,7 @@
  * shown on the dashboard. No UI code: the UI calls these and renders the results.
  */
 import type { SedimentStatsReport, SizeMetric } from '../types/index.js';
+import { effectiveMinBaxisPx } from './grainSize.js';
 import type { AnalysisSession } from './pipelineController.js';
 import type { PhotoRecord } from './projectStorage.js';
 import type { RoiExclusionConfig } from './roiAndRectify.js';
@@ -53,20 +54,23 @@ export function buildSiteInputs(workspace: {
  * limit, or the field-count cutoff if larger), so the photo's own D-values, its
  * `included_in_stats` column and the site's per-photo breakdown always describe the same grains.
  * Without a site report (or for a photo left out of it) the photo-level cutoffs apply.
+ *
+ * When a photo was analysed on an upscaled working grid (`effectiveScaleFactor > 1`, e.g.
+ * multi-scale 2×/4×), `minBaxisPx` is scaled to `minBaxisPx / effectiveScaleFactor` original-photo
+ * pixels (i.e. `minBaxisPx` working pixels at the finest pass).
  */
 export function photoCutoffs(
   siteOptions: Pick<SiteAnalysisOptions, 'minBaxisPx' | 'minSizeMm'> | undefined,
   siteReport: Pick<SiteAnalysisReport, 'dCutoffCommonMm' | 'perPhoto'> | null | undefined,
   photoId: string | null | undefined,
+  effectiveScaleFactor?: number,
 ): { minBaxisPx: number; minSizeMm: number } {
-  const minBaxisPx = siteOptions?.minBaxisPx ?? 15;
+  const perPhoto =
+    siteReport && photoId ? siteReport.perPhoto.find((p) => p.photoId === photoId) : undefined;
+  const scale = effectiveScaleFactor ?? perPhoto?.effectiveScaleFactor ?? 1;
+  const minBaxisPx = effectiveMinBaxisPx(siteOptions?.minBaxisPx ?? 15, scale);
   let minSizeMm = siteOptions?.minSizeMm ?? 0;
-  if (
-    siteReport &&
-    siteReport.dCutoffCommonMm !== null &&
-    photoId &&
-    siteReport.perPhoto.some((p) => p.photoId === photoId)
-  ) {
+  if (siteReport && siteReport.dCutoffCommonMm !== null && perPhoto !== undefined) {
     minSizeMm = Math.max(minSizeMm, siteReport.dCutoffCommonMm);
   }
   return { minBaxisPx, minSizeMm };
@@ -99,7 +103,15 @@ export function computeWorkspaceReports(workspace: {
     }
   }
   const singlePhotoStats = activeSession
-    ? activeSession.getStats(metric, photoCutoffs(workspace.siteOptions, siteReport, workspace.activePhotoId))
+    ? activeSession.getStats(
+        metric,
+        photoCutoffs(
+          workspace.siteOptions,
+          siteReport,
+          workspace.activePhotoId,
+          activeSession.workingImage.effectiveScaleFactor,
+        ),
+      )
     : null;
   return { singlePhotoStats, siteReport, siteReportError };
 }

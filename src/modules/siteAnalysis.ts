@@ -15,7 +15,7 @@ import { assessSampleAdequacy, buildPerPhotoBreakdown } from './siteAdequacy.js'
 import { validateSiteCalibration, withExclusionTolerance } from './siteCalibration.js';
 import { withinSiteSettingDifferences } from './siteProvenance.js';
 import { setStatsWeights } from './siteStatsWeights.js';
-import { detectionLimitPx } from './grainSize.js';
+import { detectionLimitPx, effectiveMinBaxisPx } from './grainSize.js';
 import { DEFAULT_SITE_OPTIONS } from './siteOptions.js';
 export { grainStatsWeight } from './siteStatsWeights.js';
 import { aspectRatioCounts } from './histograms.js';
@@ -198,9 +198,10 @@ export function analyzeSite(
     const subCutoffGrainIds = new Set<number>();
     let photoTruncCount = 0;
     let photoTruncAreaMm2 = 0;
+    const photoMinBaxisPx = effectiveMinBaxisPx(minBaxisPx, sWork);
 
     for (const g of preCutoffGrains) {
-      if (siteCutoffReason(g, sizeMetric, minBaxisPx, dCutoffCommonMm) !== null) {
+      if (siteCutoffReason(g, sizeMetric, photoMinBaxisPx, dCutoffCommonMm) !== null) {
         photoTruncCount++;
         subCutoffGrainIds.add(g.id);
         if (g.areaMm2 !== undefined) {

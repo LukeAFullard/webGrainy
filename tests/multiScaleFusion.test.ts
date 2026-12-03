@@ -9,6 +9,13 @@ import {
 } from '../src/modules/multiScaleFusion.js';
 import { computeGrainMorphometrics } from '../src/modules/postprocessCore.js';
 import { ImageGrainsEngine, type InferenceSessionLike } from '../src/modules/engine.js';
+import { AnalysisSession } from '../src/modules/analysisSession.js';
+import { detectionLimitPx, effectiveMinBaxisPx } from '../src/modules/grainSize.js';
+import { computeEffectiveDetectionLimit } from '../src/modules/photoQuality.js';
+import { sizeCutoffExplanation } from '../src/modules/sedimentStats.js';
+import { analyzeSite, exportSiteGrainsCsv } from '../src/modules/siteAnalysis.js';
+import { DEFAULT_SITE_OPTIONS } from '../src/modules/siteOptions.js';
+import { computeWorkspaceReports, photoCutoffs } from '../src/modules/siteWorkspace.js';
 import { sanitizeProvenance } from '../src/modules/archiveSanitize.js';
 import { withinSiteSettingDifferences } from '../src/modules/siteProvenance.js';
 import { applyEvent, describeActivity, newActivity, startPhoto } from '../src/ui/progress.js';
@@ -381,6 +388,211 @@ describe('multiScaleFusion', () => {
       ];
       const diffs = withinSiteSettingDifferences(inputs);
       expect(diffs.some((d) => d.setting === 'multi-scale')).toBe(true);
+    });
+  });
+
+  describe('upscaled multi-scale pixel cutoff (regression: newly found fine rocks must be counted)', () => {
+    it('scales minBaxisPx and detectionLimitPx when effectiveScaleFactor > 1 without changing <= 1x', () => {
+      // Single-scale <= 1x stays strictly in original-photo pixels
+      expect(effectiveMinBaxisPx(15, 0.25)).toBe(15);
+      expect(effectiveMinBaxisPx(15, 1)).toBe(15);
+      // Upscaled multi-scale (2x / 4x) applies the 15-px floor in finest working pixels
+      expect(effectiveMinBaxisPx(15, 2)).toBeCloseTo(7.5, 9);
+      expect(effectiveMinBaxisPx(15, 4)).toBeCloseTo(3.75, 9);
+      expect(effectiveMinBaxisPx(0, 4)).toBe(0);
+
+      expect(detectionLimitPx(30, 1, 15)).toBe(15);
+      expect(detectionLimitPx(30, 2, 15)).toBeCloseTo(7.5, 9);
+      expect(detectionLimitPx(30, 4, 15)).toBeCloseTo(3.75, 9);
+      // Downscaled 0.25x is still limited by minSize area floor (~24.7 px > 15 px)
+      expect(detectionLimitPx(30, 0.25, 15)).toBeCloseTo((2 * Math.sqrt(30 / Math.PI)) / 0.25, 6);
+    });
+
+    it('runs 2x pass for 1.0x Full photos > 1024 px in 1x-2x mode (cap 4096 px)', () => {
+      const levels = planMultiScaleLevels(1800, 1200, 1800, 1200, '1.0x', '1x-2x');
+      expect(levels.map((l) => l.width)).toEqual([900, 1800, 3600]);
+      expect(levels[levels.length - 1]!.effectiveScaleFactor).toBeCloseTo(2, 6);
+    });
+
+    it('counts new fine pebbles found in 2x/4x passes under default minBaxisPx=15 across single photo, site report, cutoffs, inspector, and pooled CSV', async () => {
+      // Reproduce the reported scenario: 400x300 photo with 6 large cobbles (b >= 15 photo px)
+      // found at 1x, plus 8 smaller pebbles (b = 6..10 photo px, i.e. 24..40 working px at 4x)
+      // newly found at 4x, plus 2 tiny specks (b = 2.5 photo px = 10 working px < 15 at 4x).
+      const origW = 400;
+      const origH = 300;
+      const m1 = new Int32Array(origW * origH);
+      let id1 = 0;
+      for (let col = 0; col < 3; col++) {
+        for (let row = 0; row < 2; row++) {
+          id1++;
+          drawDisk(m1, origW, origH, 60 + col * 130, 70 + row * 140, 16, 12, id1); // b ~ 24 orig px
+        }
+      }
+
+      // 4x pass (1600x1200): finds 8 new small pebbles in the gaps + 2 tiny sub-cutoff specks
+      const w4 = origW * 4;
+      const h4 = origH * 4;
+      const m4 = new Int32Array(w4 * h4);
+      let id4 = 0;
+      // 8 new small pebbles with radius 14..18 working px -> b = 28..36 working px = 7..9 orig px (< 15 orig px, >= 3.75!)
+      const fineSpots: Array<[number, number, number]> = [
+        [500, 140, 14],
+        [500, 280, 16],
+        [500, 420, 18],
+        [500, 960, 15],
+        [1020, 140, 14],
+        [1020, 280, 16],
+        [1020, 420, 18],
+        [1020, 960, 15],
+      ];
+      for (const [cx, cy, r] of fineSpots) {
+        id4++;
+        drawDisk(m4, w4, h4, cx, cy, r + 2, r, id4);
+      }
+      // 2 tiny specks with radius 5 working px -> b ~ 10 working px = 2.5 orig px (< 3.75 orig px -> still excluded!)
+      id4++;
+      drawDisk(m4, w4, h4, 1500, 200, 5, 5, id4);
+      id4++;
+      drawDisk(m4, w4, h4, 1500, 350, 5, 5, id4);
+
+      const fused = fuseMultiScaleMasks(
+        [makeLevel(origW, origH, 1, 1, m1), makeLevel(w4, h4, 4, 4, m4)],
+        { modelKind: 'cpsam', excludeBorderMargin: 8 },
+      );
+      expect(fused.grainCount).toBe(16);
+
+      const recommendation = {
+        model: 'cpsam' as const,
+        confidence: 1,
+        rationale: 'test',
+        metrics: {
+          sobelEntropy: 0,
+          multiScaleContrastVar: 0,
+          shadowGlareRange: 0,
+          hasWebGPU: true,
+          deviceMemoryGB: 8,
+          elapsedMs: 1,
+        },
+      };
+
+      const session = new AnalysisSession({
+        workingImage: {
+          data: new Uint8ClampedArray(0),
+          width: w4,
+          height: h4,
+          originalWidth: origW,
+          originalHeight: origH,
+          effectiveScaleFactor: 4,
+          scaleModeApplied: '1.0x',
+        },
+        recommendation,
+        masks: fused.masks,
+        workingGrains: fused.grains,
+        calibration: {
+          mmPerPx: 1,
+          pixelDistance: 100,
+          physicalLengthMm: 100,
+          pointA: { x: 0, y: 0 },
+          pointB: { x: 100, y: 0 },
+        },
+        excludeBorder: true,
+        borderMargin: 8,
+      });
+
+      const photoRecord = {
+        photoId: 'p1',
+        siteId: 's1',
+        label: 'bed.jpg',
+        imageBlob: new Blob(),
+        width: origW,
+        height: origH,
+        included: true,
+        addedAt: 0,
+      };
+      const reports = computeWorkspaceReports({
+        photos: [photoRecord],
+        sessions: new Map([['p1', session]]),
+        activePhotoId: 'p1',
+        siteOptions: { ...DEFAULT_SITE_OPTIONS, bootstrapReplicates: 50 },
+      });
+
+      // All 6 large cobbles + 8 newly found small pebbles MUST be counted (14 total, NOT 6!),
+      // while the 2 sub-15-working-px specks (< 3.75 photo px) stay excluded.
+      expect(reports.singlePhotoStats!.includedGrains).toBe(14);
+      expect(reports.singlePhotoStats!.excludedCutoffGrains).toBe(2);
+      expect(reports.siteReport!.validGrainCount).toBe(14);
+      expect(reports.siteReport!.excludedTruncationCount).toBe(2);
+      expect(reports.siteReport!.perPhoto[0]!.detectionLimitPx).toBeCloseTo(3.75, 6);
+      expect(reports.siteReport!.perPhoto[0]!.effectiveScaleFactor).toBe(4);
+      expect(reports.siteReport!.dCutoffCommonMm).toBeCloseTo(3.75, 6);
+
+      // photoCutoffs works both with explicit scale factor and via siteReport.perPhoto (3-arg)
+      expect(photoCutoffs(DEFAULT_SITE_OPTIONS, reports.siteReport, 'p1').minBaxisPx).toBeCloseTo(3.75, 6);
+      expect(photoCutoffs(DEFAULT_SITE_OPTIONS, null, 'p1', 4).minBaxisPx).toBeCloseTo(3.75, 6);
+
+      // Detection limit helper matches 3.75 mm
+      const detLim = computeEffectiveDetectionLimit({
+        minSizeWorkingPx: 30,
+        effectiveScaleFactor: 4,
+        minBaxisPx: 15,
+        mmPerPx: 1,
+      });
+      expect(detLim!.value).toBeCloseTo(3.75, 6);
+
+      // Inspector explanation: fine 7-px pebble passes (null); 2.5-px speck explains < 3.75 px
+      const allGrains = session.getResult().grains;
+      const finePebble = allGrains.find((g) => g.bAxisPx >= 6 && g.bAxisPx <= 10)!;
+      const tinySpeck = allGrains.find((g) => g.bAxisPx < 3.5)!;
+      const appliedCutoffs = photoCutoffs(DEFAULT_SITE_OPTIONS, reports.siteReport, 'p1', 4);
+      expect(sizeCutoffExplanation(finePebble, { ...appliedCutoffs, sizeMetric: 'bAxis' })).toBeNull();
+      expect(sizeCutoffExplanation(tinySpeck, { ...appliedCutoffs, sizeMetric: 'bAxis' })).toContain('3.75 px');
+
+      // Pooled grains CSV matches analyzeSite: 14 included_in_stats=true, 2 below_px_cutoff
+      const csvText = await exportSiteGrainsCsv(
+        [{ photoId: 'p1', label: 'bed.jpg', included: true, session }],
+        reports.siteReport!,
+      ).text();
+      const dataLines = csvText.trim().split('\n').filter((l) => !l.startsWith('#')).slice(1);
+      expect(dataLines).toHaveLength(16);
+      const includedRows = dataLines.filter((l) => l.includes(',true,'));
+      const excludedRows = dataLines.filter((l) => l.includes(',false,below_px_cutoff,'));
+      expect(includedRows).toHaveLength(14);
+      expect(excludedRows).toHaveLength(2);
+
+      // Mixing a 4x multi-scale photo with a 1x single-scale photo at the same mm/px still
+      // harmonizes the site to the coarser 1x photo's 15 mm limit so pooling stays unbiased.
+      const session1x = new AnalysisSession({
+        workingImage: {
+          data: new Uint8ClampedArray(0),
+          width: origW,
+          height: origH,
+          originalWidth: origW,
+          originalHeight: origH,
+          effectiveScaleFactor: 1,
+          scaleModeApplied: '1.0x',
+        },
+        recommendation,
+        masks: m1,
+        workingGrains: computeGrainMorphometrics(m1, origW, origH, 2),
+        calibration: {
+          mmPerPx: 1,
+          pixelDistance: 100,
+          physicalLengthMm: 100,
+          pointA: { x: 0, y: 0 },
+          pointB: { x: 100, y: 0 },
+        },
+        excludeBorder: true,
+        borderMargin: 2,
+      });
+      const mixedSite = analyzeSite(
+        [
+          { photoId: 'p1', label: 'ms4x.jpg', included: true, session },
+          { photoId: 'p2', label: 'single1x.jpg', included: true, session: session1x },
+        ],
+        { ...DEFAULT_SITE_OPTIONS, bootstrapReplicates: 50 },
+      );
+      expect(mixedSite.dCutoffCommonMm).toBeCloseTo(15, 6);
+      expect(mixedSite.validGrainCount).toBe(12); // 6 cobbles from each photo
     });
   });
 });

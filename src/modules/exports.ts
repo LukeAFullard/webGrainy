@@ -93,7 +93,9 @@ export async function buildExport(kind: ExportKind, ctx: ExportContext): Promise
   // Photo-level provenance the analysis session does not hold (image steps before analysis).
   // Photo files use the same cutoffs as the site report (common mm cutoff included), so a photo's
   // own summary and grain table agree with the site's per-photo breakdown.
-  const cutoffs = ctx.siteOptions ? photoCutoffs(ctx.siteOptions, siteReport, photo?.photoId ?? null) : undefined;
+  const cutoffs = ctx.siteOptions
+    ? photoCutoffs(ctx.siteOptions, siteReport, photo?.photoId ?? null, session?.workingImage.effectiveScaleFactor)
+    : undefined;
   const onlyIds = ctx.countedGrainsOnly && session ? session.countedGrainIds(sizeMetric, cutoffs) : undefined;
   const photoMeta: Record<string, unknown> | undefined = photo
     ? {

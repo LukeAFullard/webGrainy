@@ -431,12 +431,13 @@ function syncViewportOverlays(): void {
   if (!viewport) return;
   const state = store.getState();
   const photo = getActivePhoto(state);
+  const session = photo ? state.sessions.get(photo.photoId) ?? null : null;
   viewport.updateToolAndOverlays({
     tool: state.activeTool,
     overlays: state.overlays,
     selectedIds: state.selectedGrainIds,
     inspectedId: state.inspectedGrainId,
-    ...photoCutoffs(state.siteOptions, state.siteReport, photo?.photoId),
+    ...photoCutoffs(state.siteOptions, state.siteReport, photo?.photoId, session?.workingImage.effectiveScaleFactor),
     sizeMetric: state.siteOptions.sizeMetric ?? 'bAxis',
     calPoints: state.pendingCalibrationPoints,
     rectifyPoints: state.pendingRectifyPoints,
@@ -543,7 +544,7 @@ function renderViewportExtras(state: AppState): void {
       // Name the rule and the numbers: "below cutoff" alone was read as the segmentation
       // Min Size (px² / mm²), which is a different setting.
       const cutoffWhy = sizeCutoffExplanation(grain, {
-        ...photoCutoffs(state.siteOptions, state.siteReport, activePhoto.photoId),
+        ...photoCutoffs(state.siteOptions, state.siteReport, activePhoto.photoId, session.workingImage.effectiveScaleFactor),
         sizeMetric: state.siteOptions.sizeMetric ?? 'bAxis',
       });
       if (cutoffWhy) exclReasons.push(`below cutoff: ${cutoffWhy}`);

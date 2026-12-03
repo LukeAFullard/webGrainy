@@ -184,6 +184,7 @@ export function buildPerPhotoBreakdown(
       D84: pPsd.D84,
       weightContributionPct: photoWeightsPct[i] ?? 0,
       detectionLimitPx: p.detectionLimitPx,
+      effectiveScaleFactor: p.input.session.workingImage.effectiveScaleFactor,
       outlierReasons: reasons,
     });
   }

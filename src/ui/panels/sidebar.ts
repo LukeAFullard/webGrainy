@@ -239,7 +239,7 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
             <span class="label-row">Multi-scale ${helpButton('multiScale')}</span>
             <select class="select" data-param="multiScale">
               <option value="off" ${p.multiScale === 'off' ? 'selected' : ''}>Off (single scale)</option>
-              <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤2048px)</option>
+              <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤4096px)</option>
               <option value="1x-2x-4x" ${p.multiScale === '1x-2x-4x' ? 'selected' : ''}>1× + 2× + 4× (≤4096px)</option>
             </select>
           </label>
