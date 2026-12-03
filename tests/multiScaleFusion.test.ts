@@ -3,6 +3,7 @@ import {
   buildProtectedCobbleTileTest,
   buildScaleWorkingImage,
   fuseMultiScaleMasks,
+  levelBorderMarginPx,
   planMultiScaleLevels,
   projectLabelMaskToGrid,
   type MultiScaleLevelResult,
@@ -108,6 +109,15 @@ describe('multiScaleFusion', () => {
       expect(levels[0]!.label).toBe('0.3×'); // 0.25 rounded to 1 decimal
       expect(levels[1]!.label).toBe('0.5×');
       expect(levels[2]!.label).toBe('1×');
+    });
+
+    it('scales the border margin relative to the 1× base level, not the coarsest pass', () => {
+      const levels = planMultiScaleLevels(3200, 2400, 3200, 2400, '1.0x', '1x-2x-4x');
+      // 0.25× / 0.5× rescue passes, then 1× (base) and a capped finer pass.
+      expect(levels.map((l) => levelBorderMarginPx(2, l))).toEqual([1, 1, 2, 3]);
+      const auto = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', '1x-2x-4x');
+      expect(auto.map((l) => levelBorderMarginPx(2, l))).toEqual([2, 4, 8]);
+      expect(levelBorderMarginPx(0, auto[2]!)).toBe(0);
     });
 
     it('returns a single level when mode is off', () => {

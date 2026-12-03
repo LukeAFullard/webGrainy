@@ -27,6 +27,7 @@ import {
   buildProtectedCobbleTileTest,
   buildScaleWorkingImage,
   fuseMultiScaleMasks,
+  levelBorderMarginPx,
   planMultiScaleLevels,
   type MultiScaleLevelResult,
 } from './multiScaleFusion.js';
@@ -458,7 +459,6 @@ export class ImageGrainsEngine {
       const levelResults: MultiScaleLevelResult[] = [];
       let coarsestRoiTiling: { tiling: TileSkipRecord; width: number; height: number } | undefined;
       let finestWorkingImage: WorkingImageResult | undefined;
-      const baseScaleFactor = plannedLevels[0]!.effectiveScaleFactor;
 
       for (let i = 0; i < plannedLevels.length; i++) {
         const level = plannedLevels[i]!;
@@ -526,10 +526,7 @@ export class ImageGrainsEngine {
           ...scaleMeta,
         });
 
-        const levelBorderMargin = Math.max(
-          0,
-          Math.round(baseBorderMargin * (level.effectiveScaleFactor / baseScaleFactor)),
-        );
+        const levelBorderMargin = levelBorderMarginPx(baseBorderMargin, level);
         const levelPpOpts: PostProcessOptions = {
           ...config?.postProcess,
           excludeBorderMargin: levelBorderMargin,
