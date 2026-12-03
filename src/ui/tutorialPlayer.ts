@@ -13,7 +13,7 @@
  */
 import { TUTORIAL_CHAPTERS, tutorialVideoUrl, type TutorialVideo } from './tutorialVideos.js';
 
-const VIDEOS: readonly TutorialVideo[] = TUTORIAL_CHAPTERS.flatMap((c) => c.videos);
+const VIDEOS: readonly TutorialVideo[] = TUTORIAL_CHAPTERS.flatMap((c) => c.videos).sort((a, b) => a.n - b.n);
 
 /** Whether this page can show a YouTube player (false: links open YouTube instead). */
 export function canEmbedTutorials(): boolean {
@@ -101,7 +101,7 @@ function show(index: number): void {
   player.frameBox.replaceChildren(frame);
 }
 
-/** Opens the player at tutorial number `n` (1-25). Returns false if this browser cannot embed it. */
+/** Opens the player at tutorial number `n` (1-26). Returns false if this browser cannot embed it. */
 export function openTutorial(n: number): boolean {
   const index = VIDEOS.findIndex((v) => v.n === n);
   if (index < 0 || !canEmbedTutorials()) return false;

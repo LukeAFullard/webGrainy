@@ -4,8 +4,8 @@ import { TUTORIAL_CHAPTERS, TUTORIAL_PLAYLIST_ID, TUTORIAL_PLAYLIST_URL, tutoria
 describe('video tutorial links', () => {
   const videos = TUTORIAL_CHAPTERS.flatMap((c) => c.videos);
 
-  it('lists tutorials 1 to 25 in order, each once', () => {
-    expect(videos.map((v) => v.n)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+  it('lists tutorials 1 to 26, each once', () => {
+    expect(videos.map((v) => v.n).sort((a, b) => a - b)).toEqual(Array.from({ length: 26 }, (_, i) => i + 1));
   });
 
   it('uses distinct, well-formed YouTube video ids', () => {

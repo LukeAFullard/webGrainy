@@ -2,7 +2,7 @@
 
 # webGrainy — ImageGrains 2.0 in the browser
 
-**Live app:** <https://lukeafullard.github.io/webGrainy/> · **Video tutorials:** [25 short videos on YouTube](https://www.youtube.com/playlist?list=PLGmpSTOJKOfQ)
+**Live app:** <https://lukeafullard.github.io/webGrainy/> · **Video tutorials:** [26 short videos on YouTube](https://www.youtube.com/playlist?list=PLGmpSTOJKOfQ)
 
 webGrainy measures gravel and other coarse sediment from photos, entirely in the web browser. It runs the pretrained [ImageGrains 2.0](https://github.com/dmair1989/imagegrains) segmentation models (U-Net and Cellpose-SAM) with ONNX Runtime Web, outlines every grain, and reports grain-size distributions and statistics for single photos, whole sites, and sites compared over time.
 
@@ -97,11 +97,11 @@ Node.js 22.13 or later (or 24 and later) is required. CI runs all of these excep
 
 ### Tutorial videos
 
-25 short tutorial videos (1280×720 MP4, about 1½–3 minutes each) in six chapters are generated from the built app, so they can be re-recorded whenever the interface changes. [docs/TUTORIAL_PLAN.md](docs/TUTORIAL_PLAN.md) lists what each one covers. Each starts with the webGrainy logo and the tutorial's title and ends with the logo and the next tutorial. Every caption and title card is also written out with its timing, for subtitles or a voiceover, and a voiceover can be generated from them (below).
+26 short tutorial videos (1280×720 MP4, about 1½–3½ minutes each) in six chapters are generated from the built app, so they can be re-recorded whenever the interface changes. [docs/TUTORIAL_PLAN.md](docs/TUTORIAL_PLAN.md) lists what each one covers. Each starts with the webGrainy logo and the tutorial's title and ends with the logo and the next tutorial. Every caption and title card is also written out with its timing, for subtitles or a voiceover, and a voiceover can be generated from them (below).
 
 ```bash
 npm run build
-npm run tutorials             # all 25, into tutorials/out/
+npm run tutorials             # all 26, into tutorials/out/
 npm run tutorials -- 03 12    # only those whose file name contains "03" or "12"
 ```
 
