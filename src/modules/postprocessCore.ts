@@ -416,6 +416,37 @@ export function trySplitDumbbellV4(
   unitFlowY?: Float32Array,
   unitFlowX?: Float32Array,
 ): [Int32Array, Int32Array] | null {
+  const res = trySplitDumbbellV4WithQc(
+    pixelIndices,
+    flowY,
+    flowX,
+    width,
+    height,
+    minSize,
+    maxArea,
+    flowThreshold,
+    sinkHist,
+    destIndices,
+    unitFlowY,
+    unitFlowX,
+  );
+  return res !== null ? [res.child1, res.child2] : null;
+}
+
+function trySplitDumbbellV4WithQc(
+  pixelIndices: Int32Array | number[],
+  flowY: Float32Array,
+  flowX: Float32Array,
+  width: number,
+  height: number,
+  minSize: number,
+  maxArea: number,
+  flowThreshold: number,
+  sinkHist?: Int32Array,
+  destIndices?: Int32Array,
+  unitFlowY?: Float32Array,
+  unitFlowX?: Float32Array,
+): { child1: Int32Array; child2: Int32Array; qc1Err: number; qc2Err: number } | null {
   const n = pixelIndices.length;
   if (n < 2 * minSize || n > maxArea) {
     return null;
@@ -631,7 +662,7 @@ export function trySplitDumbbellV4(
   );
   if (!qc2.passed) return null;
 
-  return [child1, child2];
+  return { child1, child2, qc1Err: qc1.normalizedErr, qc2Err: qc2.normalizedErr };
 }
 
 /**
@@ -1117,6 +1148,7 @@ export function flowsToMasksBrowser(
   onProgress?.('flow-qc', 65);
   const maxArea = maxGrainAreaFraction * width * height;
   const finalMasks = new Int32Array(nPix);
+  const qcErrorList: number[] = [0]; // index 0 unused (background)
   let nextGrainId = 0;
 
   const candidateList = Array.from(candidates.values());
@@ -1148,11 +1180,12 @@ export function flowsToMasksBrowser(
 
     if (qc.passed) {
       nextGrainId++;
+      qcErrorList.push(qc.normalizedErr);
       for (let i = 0; i < area; i++) {
         finalMasks[pixList[i]!] = nextGrainId;
       }
     } else {
-      const split = trySplitDumbbellV4(
+      const split = trySplitDumbbellV4WithQc(
         pixList,
         flowY,
         flowX,
@@ -1167,13 +1200,15 @@ export function flowsToMasksBrowser(
         ux,
       );
       if (split !== null) {
-        const [c1, c2] = split;
+        const { child1: c1, child2: c2, qc1Err, qc2Err } = split;
         if (c1.length <= maxArea && c2.length <= maxArea) {
           nextGrainId++;
+          qcErrorList.push(qc1Err);
           for (let i = 0; i < c1.length; i++) {
             finalMasks[c1[i]!] = nextGrainId;
           }
           nextGrainId++;
+          qcErrorList.push(qc2Err);
           for (let i = 0; i < c2.length; i++) {
             finalMasks[c2[i]!] = nextGrainId;
           }
@@ -1197,5 +1232,6 @@ export function flowsToMasksBrowser(
     height,
     grains,
     grainCount: grains.length,
+    grainQcErrors: Float32Array.from(qcErrorList),
   };
 }

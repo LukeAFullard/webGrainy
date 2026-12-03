@@ -62,6 +62,8 @@ export function buildSiteExportMetadata(
               analyzedWithAppCommit: prov.appCommit ?? null,
               inferencePipeline: prov.inferencePipeline ?? null,
               scaleMode: prov.scaleMode ?? null,
+              multiScale: prov.multiScale ?? null,
+              ...(prov.multiScaleScales !== undefined ? { multiScaleScales: prov.multiScaleScales } : {}),
               fineGrainUpscale: prov.fineGrainUpscale ?? null,
               applyClahe: prov.applyClahe ?? null,
               claheClipLimit: prov.claheClipLimit ?? null,

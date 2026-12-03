@@ -20,6 +20,13 @@ export type ModelKind = 'unet' | 'cpsam';
 
 export type ScaleMode = 'auto' | '1.0x' | '0.5x' | '0.25x';
 
+/**
+ * Optional multi-scale pyramid analysis: runs the model across multiple resolutions
+ * (coarse-to-fine, up to a side-length cap) and fuses the masks so large cobbles stay
+ * intact while fine grains gain resolution.
+ */
+export type MultiScaleMode = 'off' | '1x-2x' | '1x-2x-4x';
+
 export type ExecutionProvider = 'webgpu' | 'wasm';
 
 export interface DownloadProgress {
@@ -149,6 +156,8 @@ export interface PostProcessResult {
   height: number;
   grains: GrainMorphometrics[];
   grainCount: number;
+  /** Per-grain normalized Flow-QC error indexed by grain ID (index 0 unused); lower is cleaner. */
+  grainQcErrors?: Float32Array;
 }
 
 export interface WorkerRequest {
@@ -280,6 +289,13 @@ export interface AnalysisConfig {
   tidyOutlines?: boolean;
   scaleMode?: ScaleMode;
   /**
+   * Optional multi-scale pyramid analysis ('off' | '1x-2x' | '1x-2x-4x'): runs coarse-to-fine
+   * and fuses masks across resolutions so large cobbles stay intact while fine grains gain pixels.
+   */
+  multiScale?: MultiScaleMode;
+  /** Maximum working-image side length (px) for multi-scale analysis (default 2048 for 1x-2x, 4096 for 1x-2x-4x). */
+  multiScaleMaxSide?: number;
+  /**
    * Enlarge the working image by this factor before inference (e.g. 1.5). In testing this
    * helped U-Net on fine gravel (working median b-axis < 20 px); see validation/preprocessing.
    */
@@ -318,6 +334,10 @@ export interface AnalysisProvenance {
   /** Always 'cellpose' (upstream-exact tiling); archives from before v0.2 may say 'legacy'. */
   inferencePipeline?: string;
   scaleMode?: string;
+  /** Multi-scale pyramid mode used, if enabled ('1x-2x' or '1x-2x-4x'). */
+  multiScale?: Exclude<MultiScaleMode, 'off'>;
+  /** Effective scale factors (working px / original px) of every fused pass, coarsest to finest. */
+  multiScaleScales?: number[];
   /** Working image enlarged by this factor for fine gravel (U-Net), if any. */
   fineGrainUpscale?: number;
   /** Size the photo was decoded at when it was larger than MAX_DECODE_PIXELS. */

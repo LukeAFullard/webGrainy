@@ -106,6 +106,13 @@ export function sanitizeProvenance(raw: unknown, effectiveScaleFactor: number): 
     ...(oneOf(raw['executionProvider'], ['webgpu', 'wasm'] as const) ? { executionProvider: raw['executionProvider'] as string } : {}),
     ...(oneOf(raw['inferencePipeline'], ['cellpose', 'legacy'] as const) ? { inferencePipeline: raw['inferencePipeline'] as string } : {}),
     ...(oneOf(raw['scaleMode'], ['auto', '1.0x', '0.5x', '0.25x'] as const) ? { scaleMode: raw['scaleMode'] as string } : {}),
+    ...(oneOf(raw['multiScale'], ['1x-2x', '1x-2x-4x'] as const) ? { multiScale: raw['multiScale'] as '1x-2x' | '1x-2x-4x' } : {}),
+    ...(Array.isArray(raw['multiScaleScales']) &&
+    raw['multiScaleScales'].length > 0 &&
+    raw['multiScaleScales'].length <= 8 &&
+    (raw['multiScaleScales'] as unknown[]).every((v) => finite(v) && v > 0 && v <= 16)
+      ? { multiScaleScales: [...(raw['multiScaleScales'] as number[])] }
+      : {}),
     ...(inRange(raw['fineGrainUpscale'], 1, MAX_FINE_GRAIN_UPSCALE) && raw['fineGrainUpscale'] > 1 ? { fineGrainUpscale: raw['fineGrainUpscale'] } : {}),
     ...(isObj(decoded) && Number.isInteger(decoded['width']) && Number.isInteger(decoded['height']) && (decoded['width'] as number) > 0 && (decoded['height'] as number) > 0
       ? { decodedSize: { width: decoded['width'] as number, height: decoded['height'] as number } }

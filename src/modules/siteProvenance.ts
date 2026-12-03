@@ -22,6 +22,7 @@ export function analysisSettingsOf(inputs: readonly SitePhotoInput[]): Record<st
     add('model weights', prov?.modelId ?? 'unknown');
     add('inference pipeline', prov?.inferencePipeline ?? 'unknown');
     add('image scale', prov?.scaleMode ?? 'unknown');
+    add('multi-scale', prov?.multiScale ?? 'off');
     add('CLAHE', prov?.applyClahe ? `on (clip ${prov.claheClipLimit ?? 2})` : 'off');
     add('fine-grain enlargement', prov?.fineGrainUpscale ?? 'off');
     add('post-processing', prov?.postProcess ?? 'unknown');
@@ -93,6 +94,9 @@ export function siteReportProvenance(
     ['Run on', distinct(used.map((i) => i.session.getProvenance()?.executionProvider ?? 'unknown'))],
     ['Grains touching the photo edge', distinct(used.map((i) => (i.session.getExcludeBorder() ? 'left out' : 'counted')))],
     ['Image scale', distinct(used.map((i) => i.session.getProvenance()?.scaleMode ?? 'unknown'))],
+    ...(used.some((i) => i.session.getProvenance()?.multiScale !== undefined)
+      ? ([['Multi-scale', distinct(used.map((i) => i.session.getProvenance()?.multiScale ?? 'off'))]] as Array<[string, string]>)
+      : []),
   ];
   const limits = report.perPhoto
     .map((p) => (p.detectionLimitPx !== undefined ? (report.unit === 'mm' ? (p.mmPerPx !== undefined ? p.detectionLimitPx * p.mmPerPx : Number.NaN) : p.detectionLimitPx) : Number.NaN))

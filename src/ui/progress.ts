@@ -22,6 +22,10 @@ export interface ActivityState {
   msPerTile: number | null;
   tileSamples: number;
   postPercent: number;
+  /** Multi-scale pass info (1-based), when running a multi-scale pyramid. */
+  scaleIndex?: number;
+  scaleTotal?: number;
+  scaleLabel?: string;
   /** Cancel was pressed: the current step finishes first (a CPU tile cannot be interrupted). */
   stopping?: boolean;
 }
@@ -47,8 +51,9 @@ export function newActivity(photoTotal: number): ActivityState {
 
 /** A new photo starts (index is 1-based). */
 export function startPhoto(s: ActivityState, index: number, label: string): ActivityState {
+  const { scaleIndex: _si, scaleTotal: _st, scaleLabel: _sl, ...rest } = s;
   return {
-    ...s,
+    ...rest,
     photoIndex: index,
     photoLabel: label,
     stage: 'preprocess',
@@ -63,10 +68,19 @@ export function startPhoto(s: ActivityState, index: number, label: string): Acti
 type Detail = Record<string, unknown> | undefined;
 const num = (d: Detail, k: string): number | undefined =>
   typeof d?.[k] === 'number' && Number.isFinite(d[k] as number) ? (d[k] as number) : undefined;
+const str = (d: Detail, k: string): string | undefined =>
+  typeof d?.[k] === 'string' && d[k].length > 0 ? (d[k] as string) : undefined;
 
 /** Applies one engine progress event. */
 export function applyEvent(s: ActivityState, stage: string, detail: unknown, now: number): ActivityState {
   const d = detail && typeof detail === 'object' ? (detail as Record<string, unknown>) : undefined;
+  const scaleIndex = num(d, 'scaleIndex');
+  const scaleTotal = num(d, 'scaleTotal');
+  const scaleLabel = str(d, 'scaleLabel');
+  const scaleFields =
+    scaleIndex !== undefined && scaleTotal !== undefined && scaleTotal > 1
+      ? { scaleIndex, scaleTotal, ...(scaleLabel !== undefined ? { scaleLabel } : {}) }
+      : {};
   switch (stage) {
     case 'download':
       return { ...s, stage: 'download', dlLoaded: num(d, 'loadedBytes') ?? s.dlLoaded, dlTotal: num(d, 'totalBytes') ?? s.dlTotal, modelId: String(d?.['modelId'] ?? s.modelId) };
@@ -78,8 +92,15 @@ export function applyEvent(s: ActivityState, stage: string, detail: unknown, now
       const done = num(d, 'completedTiles');
       const total = num(d, 'totalTiles');
       if (done === undefined || total === undefined) {
-        // Start of inference for this photo (session may still need loading).
-        return { ...s, stage: s.stage === 'download' || s.stage === 'model-load' ? s.stage : 'inference', modelId: String(d?.['modelId'] ?? s.modelId) };
+        // Start of inference for this photo (or a new multi-scale pass).
+        const newPass = scaleIndex !== undefined && scaleIndex !== s.scaleIndex;
+        return {
+          ...s,
+          ...scaleFields,
+          stage: s.stage === 'download' || s.stage === 'model-load' ? s.stage : 'inference',
+          modelId: String(d?.['modelId'] ?? s.modelId),
+          ...(newPass ? { tilesDone: 0, tilesTotal: 0, tilesStartedAt: null, lastTileAt: null } : {}),
+        };
       }
       let { msPerTile, tileSamples } = s;
       const ref = s.lastTileAt ?? s.tilesStartedAt;
@@ -89,10 +110,10 @@ export function applyEvent(s: ActivityState, stage: string, detail: unknown, now
         msPerTile = msPerTile === null ? per : (msPerTile * tileSamples + per * (done - s.tilesDone)) / (tileSamples + (done - s.tilesDone));
         tileSamples += done - s.tilesDone;
       }
-      return { ...s, stage: 'inference', tilesDone: done, tilesTotal: total, lastTileAt: now, msPerTile, tileSamples, tilesStartedAt: s.tilesStartedAt ?? now };
+      return { ...s, ...scaleFields, stage: 'inference', tilesDone: done, tilesTotal: total, lastTileAt: now, msPerTile, tileSamples, tilesStartedAt: s.tilesStartedAt ?? now };
     }
     case 'postprocess':
-      return { ...s, stage: 'postprocess', postPercent: num(d, 'percent') ?? s.postPercent };
+      return { ...s, ...scaleFields, stage: 'postprocess', postPercent: num(d, 'percent') ?? s.postPercent };
     case 'done':
     case 'stats':
       return { ...s, stage: 'saving' };
@@ -134,6 +155,10 @@ export interface ActivityView {
 export function describeActivity(s: ActivityState): ActivityView {
   const multi = s.photoTotal > 1;
   const title = `${multi ? `Photo ${Math.max(1, s.photoIndex)} of ${s.photoTotal}` : 'Analysing'}${s.photoLabel ? ` · ${s.photoLabel}` : ''}`;
+  const scaleTag =
+    s.scaleIndex !== undefined && s.scaleTotal !== undefined && s.scaleTotal > 1
+      ? ` (${s.scaleLabel ? `${s.scaleLabel} · ` : ''}pass ${s.scaleIndex}/${s.scaleTotal})`
+      : '';
   let detail = '';
   let fraction: number | null = null;
   let within = 0; // progress within the current photo, for the batch bar
@@ -154,16 +179,16 @@ export function describeActivity(s: ActivityState): ActivityView {
         fraction = s.tilesDone / s.tilesTotal;
         within = fraction * 0.95;
         const left = s.msPerTile !== null ? (s.tilesTotal - s.tilesDone) * s.msPerTile : null;
-        detail = `Finding grains: tile ${s.tilesDone} of ${s.tilesTotal}${left !== null && s.tilesDone < s.tilesTotal ? ` · about ${formatDuration(left)} left` : ''}`;
+        detail = `Finding grains${scaleTag}: tile ${s.tilesDone} of ${s.tilesTotal}${left !== null && s.tilesDone < s.tilesTotal ? ` · about ${formatDuration(left)} left` : ''}`;
       } else {
-        detail = 'Finding grains…';
+        detail = `Finding grains${scaleTag}…`;
       }
       break;
     }
     case 'postprocess':
       fraction = s.postPercent > 0 ? s.postPercent / 100 : null;
       within = 0.95 + 0.05 * (fraction ?? 0);
-      detail = 'Tracing grain outlines…';
+      detail = `Tracing grain outlines${scaleTag}…`;
       break;
     case 'saving':
       within = 1;
