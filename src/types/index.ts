@@ -293,7 +293,7 @@ export interface AnalysisConfig {
    * and fuses masks across resolutions so large cobbles stay intact while fine grains gain pixels.
    */
   multiScale?: MultiScaleMode;
-  /** Maximum working-image side length (px) for multi-scale analysis (default 2048 for 1x-2x, 4096 for 1x-2x-4x). */
+  /** Maximum working-image side length (px) for multi-scale analysis (default 4096 for both modes). */
   multiScaleMaxSide?: number;
   /**
    * Enlarge the working image by this factor before inference (e.g. 1.5). In testing this

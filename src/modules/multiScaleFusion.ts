@@ -113,7 +113,7 @@ function formatScaleLabel(mult: number): string {
  * Plans the coarse-to-fine resolution ladder for a photo.
  *
  * - Always includes the base working image (`1×`) determined by `scaleMode`.
- * - Adds finer levels (`2×`, and `4×` for `'1x-2x-4x'`) up to `maxSide` (default 2048 / 4096 px),
+ * - Adds finer levels (`2×`, and `4×` for `'1x-2x-4x'`) up to `maxSide` (default 4096 px),
  *   skipping any candidate that adds less than 25% linear resolution over the previous level.
  * - When the base working image itself is already large (`>= 1536 px`, e.g. `1.0x Full` on a
  *   high-res photo or a pre-upscaled image), prepends a coarser `0.5×` (and `0.25×` at `>= 3072 px`)
@@ -188,6 +188,20 @@ export function planMultiScaleLevels(
   }
 
   return levels;
+}
+
+/**
+ * Border-exclusion margin (px) for one pyramid level. The configured margin is given in pixels
+ * of the base (`1×`) working image, so it is scaled by the level's resolution relative to that
+ * base, not relative to the coarsest level (which is a `0.5×`/`0.25×` pass on large photos).
+ */
+export function levelBorderMarginPx(
+  baseMarginPx: number,
+  level: Pick<MultiScalePlanLevel, 'scaleMultiplier'>,
+): number {
+  if (!Number.isFinite(baseMarginPx) || baseMarginPx <= 0) return 0;
+  const m = Number.isFinite(level.scaleMultiplier) && level.scaleMultiplier > 0 ? level.scaleMultiplier : 1;
+  return Math.max(0, Math.round(baseMarginPx * m));
 }
 
 /**
