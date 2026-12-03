@@ -1164,8 +1164,9 @@ export class AnalysisSession {
     const b = this.workingGrains.filter((g) => !g.touchesBorder).map((g) => g.bAxisPx).sort((x, y) => x - y);
     const median = b.length > 0 ? (b.length % 2 ? b[(b.length - 1) / 2]! : (b[b.length / 2 - 1]! + b[b.length / 2]!) / 2) : null;
     const isUnet = this.provenance?.modelId === 'ig2_unet_fp32';
+    const isMultiScale = this.provenance?.multiScale !== undefined;
     return {
-      suggest: isUnet && enlarged === null && b.length >= 5 && median !== null && median < FINE_GRAIN_MEDIAN_PX,
+      suggest: isUnet && !isMultiScale && enlarged === null && b.length >= 5 && median !== null && median < FINE_GRAIN_MEDIAN_PX,
       medianWorkingBPx: median,
       enlarged,
     };

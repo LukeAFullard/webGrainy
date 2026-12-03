@@ -53,6 +53,13 @@ export const HELP_TOPICS = {
     default: 'Auto (longest side shrunk to at most 1024 px)',
     when: 'Choose "1.0x Full" for large photos with many small grains (slower, more memory). Choose 0.5x or 0.25x for close-up photos of big cobbles or boulders. Shrinking the photo raises the smallest grain that can be detected.',
   },
+  multiScale: {
+    title: 'Multi-scale analysis',
+    group: 'Analysis',
+    what: 'Runs the model coarse-to-fine at several resolutions of the same photo (1× + 2× up to 2048 px, or 1× + 2× + 4× up to 4096 px) and fuses the outlines onto one mask. Works on any photo (no calibration or GeoTIFF needed). Large cobbles detected at 1× are protected so finer passes cannot lose or over-split them, while small pebbles missed at 1× are added from 2× and 4×. Tiles deep inside large cobbles are skipped on finer passes.',
+    default: 'Off (single scale — the tested benchmark configuration)',
+    when: 'Turn on for poorly sorted / bimodal beds where large cobbles sit alongside fine gravel that vanishes at 1×, or when upscaling 2×/4× recovers small pebbles but loses large stones. Slower than single-scale (especially 1× + 2× + 4× on CPU); keep the same setting for all photos you compare. Recorded in every export.',
+  },
   flowThreshold: {
     title: 'Flow threshold',
     group: 'Analysis',

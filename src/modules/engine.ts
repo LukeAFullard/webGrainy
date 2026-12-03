@@ -13,12 +13,23 @@ import type {
   ModelDownloadOptions,
   ModelId,
   ModelKind,
+  MultiScaleMode,
   PostProcessOptions,
   PostProcessResult,
+  RegionNeedTest,
+  TileSkipRecord,
   WorkerRequest,
   WorkerResponse,
+  WorkingImageResult,
 } from '../types/index.js';
 import { buildRegionNeedTest, ROI_TILE_MARGIN_PX } from './roiTileSkip.js';
+import {
+  buildProtectedCobbleTileTest,
+  buildScaleWorkingImage,
+  fuseMultiScaleMasks,
+  planMultiScaleLevels,
+  type MultiScaleLevelResult,
+} from './multiScaleFusion.js';
 import {
   getCachedModels,
   getLastCacheWriteError,
@@ -324,11 +335,11 @@ export class ImageGrainsEngine {
     if (requestedUpscale !== undefined && !(Number.isFinite(requestedUpscale) && requestedUpscale <= MAX_FINE_GRAIN_UPSCALE)) {
       throw new RangeError(`fineGrainUpscale = ${requestedUpscale} is invalid (allowed up to ${MAX_FINE_GRAIN_UPSCALE}).`);
     }
-    const fineGrainUpscale = requestedUpscale !== undefined && requestedUpscale > 1 ? requestedUpscale : undefined;
-    const prepared = prepareWorkingImage(preImg.data, preImg.width, preImg.height, config?.scaleMode ?? 'auto');
-    // Optional enlargement for fine gravel (validation/preprocessing); results are converted back
-    // to original-photo pixels through effectiveScaleFactor, so sizes are unaffected.
-    const scaledWorking = fineGrainUpscale !== undefined ? upscaleWorkingImage(prepared, fineGrainUpscale) : prepared;
+    const multiScaleMode: MultiScaleMode = config?.multiScale ?? 'off';
+    const fineGrainUpscale =
+      multiScaleMode === 'off' && requestedUpscale !== undefined && requestedUpscale > 1
+        ? requestedUpscale
+        : undefined;
     // A very large photo may have been decoded smaller (MAX_DECODE_PIXELS): report everything
     // in the photo's own pixels by measuring the scale against its real size.
     const orig = config?.originalSize;
@@ -339,79 +350,67 @@ export class ImageGrainsEngine {
       orig.width > rawImg.width &&
       orig.height > rawImg.height &&
       Math.abs(orig.width / orig.height - rawImg.width / rawImg.height) <= 0.01 * (orig.width / orig.height);
-    const workingImage = decodedSmaller
-      ? {
-          ...scaledWorking,
-          originalWidth: orig.width,
-          originalHeight: orig.height,
-          effectiveScaleFactor: scaledWorking.width / orig.width,
-        }
-      : scaledWorking;
-    throwIfAborted(signal);
-
-    emit('inference', {
-      model: selectedModel,
-      modelId,
-      width: workingImage.width,
-      height: workingImage.height,
-      scaleFactor: workingImage.effectiveScaleFactor,
-    });
-
-    // Skip tiles that cannot affect grains in the ROI.
-    const needRegion =
-      config?.inferenceRoi !== undefined
-        ? buildRegionNeedTest(
-            workingImage.width,
-            workingImage.height,
-            workingImage.effectiveScaleFactor,
-            config.inferenceRoi,
-          )
-        : null;
-    const skipOpts = needRegion ? { needRegion, needRegionMarginPx: ROI_TILE_MARGIN_PX } : {};
-    // Upstream-exact Cellpose tiling (reproduces PyTorch ImageGrains; validation/parity/).
-    const runInference = async (
-      session: ort.InferenceSession | InferenceSessionLike,
-    ): Promise<InferenceOutput> => {
-      const opts = { ...(signal ? { signal } : {}), onProgress: (progress: unknown): void => emit('inference', progress), ...skipOpts };
-      return selectedModel === 'unet'
-        ? runUnetCellposeInference(session as ort.InferenceSession, workingImage.data, workingImage.width, workingImage.height, opts)
-        : runCpsamCellposeInference(session as ort.InferenceSession, workingImage.data, workingImage.width, workingImage.height, opts);
-    };
+    const origWidth = decodedSmaller ? orig.width : rawImg.width;
+    const origHeight = decodedSmaller ? orig.height : rawImg.height;
 
     let session = await this.acquireSession(modelId, signal, emit);
     throwIfAborted(signal);
 
-    let inferenceOut: InferenceOutput;
-    try {
-      inferenceOut = await runInference(session);
-    } catch (err) {
-      if (
-        err instanceof NumericInstabilityError &&
-        this.sessionExecutionProviders.get(modelId) === 'webgpu' &&
-        !this.wasmOnlyModels.has(modelId)
-      ) {
-        // Float16 GPU arithmetic produced invalid values: run this model on the CPU
-        // (WASM) for the rest of the page and redo the image once.
-        this.wasmOnlyModels.add(modelId);
-        await this.evictSession(modelId);
-        modelId = cpuRetryModelId();
-        emit('warning', {
-          code: 'webgpu-numeric-instability',
-          model: selectedModel,
-          message:
-            `The GPU produced invalid results for ${selectedModel === 'cpsam' ? 'Cellpose-SAM' : 'U-Net'} ` +
-            '(float16 precision). This model now runs on the CPU for this page (slower). ' +
-            'Please report your GPU and browser so this can be investigated.',
-        });
-        throwIfAborted(signal);
-        session = await this.acquireSession(modelId, signal, emit);
-        throwIfAborted(signal);
-        inferenceOut = await runInference(session);
-      } else if (!isWebGpuDeviceLostError(err) || this.webgpuDisabledReason !== null) {
-        throw err;
-      } else {
+    /**
+     * Runs tiled inference for one working image, retrying once on CPU (WASM) if WebGPU
+     * hits float16 numeric instability or loses the GPUDevice.
+     */
+    const runInferenceWithFallback = async (
+      wi: WorkingImageResult,
+      needRegion: RegionNeedTest | null,
+      progressExtra?: Record<string, unknown>,
+    ): Promise<InferenceOutput> => {
+      const skipOpts = needRegion ? { needRegion, needRegionMarginPx: ROI_TILE_MARGIN_PX } : {};
+      const invoke = async (
+        sess: ort.InferenceSession | InferenceSessionLike,
+      ): Promise<InferenceOutput> => {
+        const opts = {
+          ...(signal ? { signal } : {}),
+          onProgress: (progress: Record<string, unknown>): void =>
+            emit('inference', progressExtra ? { ...progress, ...progressExtra } : progress),
+          ...skipOpts,
+        };
+        return selectedModel === 'unet'
+          ? runUnetCellposeInference(sess as ort.InferenceSession, wi.data, wi.width, wi.height, opts)
+          : runCpsamCellposeInference(sess as ort.InferenceSession, wi.data, wi.width, wi.height, opts);
+      };
+
+      try {
+        return await invoke(session);
+      } catch (err) {
+        if (
+          err instanceof NumericInstabilityError &&
+          this.sessionExecutionProviders.get(modelId) === 'webgpu' &&
+          !this.wasmOnlyModels.has(modelId)
+        ) {
+          // Float16 GPU arithmetic produced invalid values: run this model on the CPU
+          // (WASM) for the rest of the page and redo this pass once.
+          this.wasmOnlyModels.add(modelId);
+          await this.evictSession(modelId);
+          modelId = cpuRetryModelId();
+          emit('warning', {
+            code: 'webgpu-numeric-instability',
+            model: selectedModel,
+            message:
+              `The GPU produced invalid results for ${selectedModel === 'cpsam' ? 'Cellpose-SAM' : 'U-Net'} ` +
+              '(float16 precision). This model now runs on the CPU for this page (slower). ' +
+              'Please report your GPU and browser so this can be investigated.',
+          });
+          throwIfAborted(signal);
+          session = await this.acquireSession(modelId, signal, emit);
+          throwIfAborted(signal);
+          return await invoke(session);
+        }
+        if (!isWebGpuDeviceLostError(err) || this.webgpuDisabledReason !== null) {
+          throw err;
+        }
         // The page's GPUDevice is gone for good: disable WebGPU for this page, drop every
-        // GPU-backed session, and retry this image once on the WASM (CPU) backend.
+        // GPU-backed session, and retry this pass once on the WASM (CPU) backend.
         await this.disableWebGpu(err instanceof Error ? err.message : String(err));
         modelId = cpuRetryModelId();
         emit('warning', {
@@ -424,44 +423,247 @@ export class ImageGrainsEngine {
         throwIfAborted(signal);
         session = await this.acquireSession(modelId, signal, emit);
         throwIfAborted(signal);
-        inferenceOut = await runInference(session);
+        return await invoke(session);
       }
+    };
+
+    const baseBorderMargin =
+      config?.postProcess?.excludeBorderMargin ??
+      DEFAULT_POSTPROCESS_OPTIONS.excludeBorderMargin;
+
+    let workingImage: WorkingImageResult;
+    let finalMasks: Int32Array;
+    let finalGrains: PostProcessResult['grains'];
+    let finalBorderMargin = baseBorderMargin;
+    let tileSkipping: TileSkipRecord | undefined;
+    let multiScaleUsed: Exclude<MultiScaleMode, 'off'> | undefined;
+    let multiScaleScales: number[] | undefined;
+
+    const plannedLevels =
+      multiScaleMode !== 'off'
+        ? planMultiScaleLevels(
+            preImg.width,
+            preImg.height,
+            origWidth,
+            origHeight,
+            config?.scaleMode ?? 'auto',
+            multiScaleMode,
+            config?.multiScaleMaxSide,
+          )
+        : null;
+
+    if (plannedLevels !== null && plannedLevels.length >= 2) {
+      multiScaleUsed = multiScaleMode as Exclude<MultiScaleMode, 'off'>;
+      multiScaleScales = plannedLevels.map((l) => l.effectiveScaleFactor);
+      const levelResults: MultiScaleLevelResult[] = [];
+      let coarsestRoiTiling: { tiling: TileSkipRecord; width: number; height: number } | undefined;
+      let finestWorkingImage: WorkingImageResult | undefined;
+      const baseScaleFactor = plannedLevels[0]!.effectiveScaleFactor;
+
+      for (let i = 0; i < plannedLevels.length; i++) {
+        const level = plannedLevels[i]!;
+        throwIfAborted(signal);
+
+        const levelWi = buildScaleWorkingImage(
+          preImg.data,
+          preImg.width,
+          preImg.height,
+          origWidth,
+          origHeight,
+          level,
+        );
+        const scaleMeta = {
+          scaleIndex: i + 1,
+          scaleTotal: plannedLevels.length,
+          scaleLabel: level.label,
+        };
+        emit('inference', {
+          model: selectedModel,
+          modelId,
+          width: levelWi.width,
+          height: levelWi.height,
+          scaleFactor: levelWi.effectiveScaleFactor,
+          ...scaleMeta,
+        });
+
+        let needRegion: RegionNeedTest | null =
+          config?.inferenceRoi !== undefined
+            ? buildRegionNeedTest(
+                levelWi.width,
+                levelWi.height,
+                levelWi.effectiveScaleFactor,
+                config.inferenceRoi,
+              )
+            : null;
+        // Skip finer-scale tiles lying strictly inside already-protected coarse cobbles.
+        for (const prev of levelResults) {
+          needRegion = buildProtectedCobbleTileTest(
+            prev.masks,
+            prev.width,
+            prev.height,
+            prev.grains,
+            levelWi.width,
+            levelWi.height,
+            selectedModel,
+            needRegion,
+          );
+        }
+
+        const inferenceOut = await runInferenceWithFallback(levelWi, needRegion, scaleMeta);
+        throwIfAborted(signal);
+
+        if (i === 0 && config?.inferenceRoi !== undefined && inferenceOut.tiling !== undefined) {
+          coarsestRoiTiling = {
+            tiling: inferenceOut.tiling,
+            width: levelWi.width,
+            height: levelWi.height,
+          };
+        }
+
+        emit('postprocess', {
+          width: inferenceOut.width,
+          height: inferenceOut.height,
+          ...scaleMeta,
+        });
+
+        const levelBorderMargin = Math.max(
+          0,
+          Math.round(baseBorderMargin * (level.effectiveScaleFactor / baseScaleFactor)),
+        );
+        const levelPpOpts: PostProcessOptions = {
+          ...config?.postProcess,
+          excludeBorderMargin: levelBorderMargin,
+        };
+        const ppLevel = await this.runPostprocess(
+          inferenceOut,
+          levelPpOpts,
+          signal,
+          (stage, percent) => emit('postprocess', { stage, percent, ...scaleMeta }),
+        );
+        throwIfAborted(signal);
+
+        levelResults.push({
+          scaleMultiplier: level.scaleMultiplier,
+          effectiveScaleFactor: level.effectiveScaleFactor,
+          width: ppLevel.width,
+          height: ppLevel.height,
+          masks: ppLevel.masks,
+          grains: ppLevel.grains,
+          ...(ppLevel.grainQcErrors !== undefined ? { qcErrors: ppLevel.grainQcErrors } : {}),
+        });
+
+        if (i === plannedLevels.length - 1) {
+          finestWorkingImage = levelWi;
+          finalBorderMargin = levelBorderMargin;
+        }
+      }
+
+      emit('postprocess', { stage: 'multi-scale-fusion', percent: 95 });
+      const fused = fuseMultiScaleMasks(levelResults, {
+        modelKind: selectedModel,
+        ...(config?.postProcess?.minSize !== undefined ? { minSize: config.postProcess.minSize } : {}),
+        ...(config?.postProcess?.flowThreshold !== undefined
+          ? { flowThreshold: config.postProcess.flowThreshold }
+          : {}),
+        excludeBorderMargin: finalBorderMargin,
+      });
+
+      workingImage = finestWorkingImage!;
+      finalMasks = fused.masks;
+      finalGrains = fused.grains;
+
+      // Preserve ROI tile-skipping provenance mapped to the final grid (never mark cobble-skipped
+      // tiles as unanalysed since those pixels were analysed at the coarser scale).
+      if (coarsestRoiTiling !== undefined) {
+        const rx = workingImage.width / coarsestRoiTiling.width;
+        const ry = workingImage.height / coarsestRoiTiling.height;
+        tileSkipping = {
+          tilesRun: coarsestRoiTiling.tiling.tilesRun,
+          tilesTotal: coarsestRoiTiling.tiling.tilesTotal,
+          marginPx: Math.round(coarsestRoiTiling.tiling.marginPx * rx),
+          analysedRects: coarsestRoiTiling.tiling.analysedRects.map(([x0, y0, x1, y1]) => [
+            Math.floor(x0 * rx),
+            Math.floor(y0 * ry),
+            Math.min(workingImage.width, Math.ceil(x1 * rx)),
+            Math.min(workingImage.height, Math.ceil(y1 * ry)),
+          ]),
+        };
+      }
+    } else {
+      const prepared = prepareWorkingImage(preImg.data, preImg.width, preImg.height, config?.scaleMode ?? 'auto');
+      // Optional enlargement for fine gravel (validation/preprocessing); results are converted back
+      // to original-photo pixels through effectiveScaleFactor, so sizes are unaffected.
+      const scaledWorking = fineGrainUpscale !== undefined ? upscaleWorkingImage(prepared, fineGrainUpscale) : prepared;
+      workingImage = decodedSmaller
+        ? {
+            ...scaledWorking,
+            originalWidth: origWidth,
+            originalHeight: origHeight,
+            effectiveScaleFactor: scaledWorking.width / origWidth,
+          }
+        : scaledWorking;
+      throwIfAborted(signal);
+
+      emit('inference', {
+        model: selectedModel,
+        modelId,
+        width: workingImage.width,
+        height: workingImage.height,
+        scaleFactor: workingImage.effectiveScaleFactor,
+      });
+
+      // Skip tiles that cannot affect grains in the ROI.
+      const needRegion =
+        config?.inferenceRoi !== undefined
+          ? buildRegionNeedTest(
+              workingImage.width,
+              workingImage.height,
+              workingImage.effectiveScaleFactor,
+              config.inferenceRoi,
+            )
+          : null;
+
+      const inferenceOut = await runInferenceWithFallback(workingImage, needRegion);
+      throwIfAborted(signal);
+      tileSkipping = inferenceOut.tiling;
+
+      emit('postprocess', {
+        width: inferenceOut.width,
+        height: inferenceOut.height,
+      });
+
+      const ppResult = await this.runPostprocess(
+        inferenceOut,
+        config?.postProcess,
+        signal,
+        (stage, percent) => emit('postprocess', { stage, percent }),
+      );
+      throwIfAborted(signal);
+
+      finalMasks = ppResult.masks;
+      finalGrains = ppResult.grains;
     }
-    throwIfAborted(signal);
 
-    emit('postprocess', {
-      width: inferenceOut.width,
-      height: inferenceOut.height,
-    });
-
-    const ppResult = await this.runPostprocess(
-      inferenceOut,
-      config?.postProcess,
-      signal,
-      (stage, percent) => emit('postprocess', { stage, percent }),
-    );
-    throwIfAborted(signal);
-
-    emit('stats', { grainCount: ppResult.grainCount });
+    emit('stats', { grainCount: finalGrains.length });
 
     const analysisSession = new AnalysisSession({
       workingImage,
       recommendation,
-      masks: ppResult.masks,
-      workingGrains: ppResult.grains,
+      masks: finalMasks,
+      workingGrains: finalGrains,
       calibration: config?.calibration,
       excludeBorder: config?.excludeBorder ?? true,
-      borderMargin:
-        config?.postProcess?.excludeBorderMargin ??
-        DEFAULT_POSTPROCESS_OPTIONS.excludeBorderMargin,
+      borderMargin: finalBorderMargin,
       provenance: buildAnalysisProvenance({
         modelId,
         ...(this.sessionExecutionProviders.has(modelId)
           ? { executionProvider: this.sessionExecutionProviders.get(modelId)! }
           : {}),
         inferencePipeline: 'cellpose',
-        ...(inferenceOut.tiling !== undefined ? { tileSkipping: inferenceOut.tiling } : {}),
+        ...(tileSkipping !== undefined ? { tileSkipping } : {}),
         scaleMode: config?.scaleMode ?? 'auto',
+        ...(multiScaleUsed !== undefined ? { multiScale: multiScaleUsed } : {}),
+        ...(multiScaleScales !== undefined ? { multiScaleScales } : {}),
         ...(fineGrainUpscale !== undefined ? { fineGrainUpscale } : {}),
         ...(decodedSmaller ? { decodedSize: { width: rawImg.width, height: rawImg.height } } : {}),
         effectiveScaleFactor: workingImage.effectiveScaleFactor,

@@ -12,6 +12,7 @@ import type {
   ModelId,
   ModelKind,
   CpsamWeights,
+  MultiScaleMode,
   Point2D,
   ScaleMode,
   SedimentStatsReport,
@@ -60,6 +61,8 @@ export interface UiAnalysisParams {
   /** Cellpose-SAM weight file: auto / fp16 / int8 / fp4. */
   cpsamWeights: CpsamWeights;
   scaleMode: ScaleMode;
+  /** Optional multi-scale pyramid analysis ('off' | '1x-2x' | '1x-2x-4x'). */
+  multiScale: MultiScaleMode;
   applyClahe: boolean;
   claheClipLimit: number;
   excludeBorder: boolean;
@@ -333,6 +336,7 @@ export function toAnalysisConfig(
     model: params.model,
     cpsamWeights: params.cpsamWeights,
     scaleMode: params.scaleMode,
+    multiScale: params.multiScale,
     applyClahe: params.applyClahe,
     claheClipLimit: params.claheClipLimit,
     excludeBorder: params.excludeBorder,
@@ -356,6 +360,7 @@ export function defaultAnalysisParams(): UiAnalysisParams {
   model: 'auto',
   cpsamWeights: 'auto',
   scaleMode: 'auto',
+  multiScale: 'off',
   applyClahe: false,
   claheClipLimit: 2.0,
   excludeBorder: true,

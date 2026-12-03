@@ -7,7 +7,7 @@ import { RETENTION_EXPLAINED_KEY, readFlag, readRetentionSince } from '../prefs.
 import type { readCpuThreadPref } from '../cpuThreads.js';
 import { helpButton } from '../help.js';
 import { defaultAnalysisParams, type AppState } from '../state.js';
-import type { ScaleMode } from '../../types/index.js';
+import type { MultiScaleMode, ScaleMode } from '../../types/index.js';
 import { getActivePhoto, getActiveSite } from '../workspaceActions.js';
 import { earliestPhotoDate } from '../../modules/surveyDate.js';
 import { groupSitesByPlace, placeName, surveysOfSamePlace } from '../../modules/sitePlaces.js';
@@ -18,10 +18,16 @@ import { esc } from './html.js';
 /**
  * Effective working-resolution scale factor for a photo under the selected Scale Mode: the
  * analysis's own rule, including the decode limit for very large photos and the photo's
- * fine-grain upscale (siteBatch.analysisWorkingScale).
+ * fine-grain upscale or multi-scale finest pass (siteBatch.analysisWorkingScale).
  */
-export function workingScaleFactorFor(width: number, height: number, scaleMode: ScaleMode, fineGrainUpscale?: number): number {
-  return analysisWorkingScale(width, height, scaleMode, fineGrainUpscale);
+export function workingScaleFactorFor(
+  width: number,
+  height: number,
+  scaleMode: ScaleMode,
+  fineGrainUpscale?: number,
+  multiScale?: MultiScaleMode,
+): number {
+  return analysisWorkingScale(width, height, scaleMode, fineGrainUpscale, multiScale);
 }
 
 export interface StorageInfo {
@@ -229,6 +235,14 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
               <option value="0.25x" ${p.scaleMode === '0.25x' ? 'selected' : ''}>0.25x</option>
             </select>
           </label>
+          <label class="field-label">
+            <span class="label-row">Multi-scale ${helpButton('multiScale')}</span>
+            <select class="select" data-param="multiScale">
+              <option value="off" ${p.multiScale === 'off' ? 'selected' : ''}>Off (single scale)</option>
+              <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤2048px)</option>
+              <option value="1x-2x-4x" ${p.multiScale === '1x-2x-4x' ? 'selected' : ''}>1× + 2× + 4× (≤4096px)</option>
+            </select>
+          </label>
         </div>
         <label class="checkbox-label" style="margin-top:8px;">
           <input type="checkbox" data-param="excludeBorder" ${p.excludeBorder ? 'checked' : ''} /> Exclude border grains ${helpButton('excludeBorder')}
@@ -255,7 +269,7 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
             const activePhoto = getActivePhoto(state);
             const cal = activePhoto?.calibration;
             if (!activePhoto || !cal || !Number.isFinite(cal.mmPerPx) || cal.mmPerPx <= 0) return '';
-            const wScale = workingScaleFactorFor(activePhoto.width, activePhoto.height, p.scaleMode, activePhoto.analysisConfig?.fineGrainUpscale);
+            const wScale = workingScaleFactorFor(activePhoto.width, activePhoto.height, p.scaleMode, activePhoto.analysisConfig?.fineGrainUpscale, p.multiScale);
             const mmPerWorkPx = cal.mmPerPx / wScale;
             const minSizeMm2 = p.minSize * mmPerWorkPx * mmPerWorkPx;
             const eqDiamMm = 2 * Math.sqrt(minSizeMm2 / Math.PI);

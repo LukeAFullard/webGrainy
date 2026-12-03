@@ -109,13 +109,15 @@ export function computeExtraGrainStats(
   const D60 = extra['D60'] ?? nan;
   const D65 = extra['D65'] ?? nan;
   const geometricMean = Math.exp(lnMean);
-  const traskSorting = Math.sqrt(percentiles.D75 / percentiles.D25);
+  const pos = (v: number): boolean => Number.isFinite(v) && v > 0;
+  const traskSorting =
+    pos(percentiles.D75) && pos(percentiles.D25) ? Math.sqrt(percentiles.D75 / percentiles.D25) : nan;
   const isMm = unit === 'mm';
   return {
     n,
     arithmeticMeanD10: s1 / n,
-    sauterMeanD32: s3 / s2,
-    deBrouckereMeanD43: s4 / s3,
+    sauterMeanD32: s2 > 0 ? s3 / s2 : nan,
+    deBrouckereMeanD43: s3 > 0 ? s4 / s3 : nan,
     D30,
     D60,
     D65,
@@ -127,10 +129,14 @@ export function computeExtraGrainStats(
     momentSkewness: isMm && sdPhi > 1e-9 ? p3 / sdPhi ** 3 : null,
     momentKurtosis: isMm && sdPhi > 1e-9 ? p4 / sdPhi ** 4 : null,
     traskSorting,
-    uniformityCu: D60 / percentiles.D10,
-    curvatureCc: (D30 * D30) / (percentiles.D10 * D60),
-    span: (percentiles.D90 - percentiles.D10) / percentiles.D50,
-    fredleIndex: geometricMean / traskSorting,
+    uniformityCu: pos(D60) && pos(percentiles.D10) ? D60 / percentiles.D10 : nan,
+    curvatureCc:
+      pos(D30) && pos(percentiles.D10) && pos(D60) ? (D30 * D30) / (percentiles.D10 * D60) : nan,
+    span:
+      Number.isFinite(percentiles.D90) && Number.isFinite(percentiles.D10) && pos(percentiles.D50)
+        ? (percentiles.D90 - percentiles.D10) / percentiles.D50
+        : nan,
+    fredleIndex: pos(geometricMean) && pos(traskSorting) ? geometricMean / traskSorting : nan,
   };
 }
 
