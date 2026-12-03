@@ -45,6 +45,7 @@ be watched on its own.
 | 23 | Save and reopen a project | *.webgrainy* archive (contents, size, GPS privacy); in *Download results*; *Open* to reopen; overview page drop and *Open .webgrainy Project* |
 | 24 | Help, shortcuts and good practice | *Help* topics and **?** buttons; getting-started guide; keyboard shortcuts; *About* and citations; checklist before reporting, comparing like with like, what to report |
 | 25 | Open your results in a GIS | A GeoTIFF photo (scale from georeferencing); downloading the *Site GeoPackage* and the photo as a Web Mercator GeoTIFF; adding both to RustGIS (web.rustgis.app); *Zoom To Layer*; outlines over the photo; the attribute table |
+| 26 | Multi-scale analysis | Why single-scale misses fine pebbles and upscaling alone loses large cobbles; *Multi-scale* (`1× + 2×`, `1× + 2× + 4×`); cobble protection and single counting; automatic working-pixel `Min b-axis` scaling; keeping the original photo on screen; full-mask-resolution *Save image* overlay export |
 
 **Not shown on screen** (mentioned in captions instead, because the recorder cannot do them
 without extra downloads or hardware): running Cellpose-SAM (a 183–617 MB download), *2× Upscale* (downloads the PULSE model), system notifications and the storage-full flow.

@@ -93,7 +93,7 @@ export const toolbarActions: Record<string, ActionHandler> = {
         const stem = photo.label.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_') || 'photo';
         ctx.ui.download(new Blob([png.slice().buffer], { type: 'image/png' }), `${stem}_${area === 'visible' ? 'view' : 'overlay'}.png`);
         ctx.store.setState({
-          statusMessage: `Saved ${out.width} × ${out.height} px image${out.scale < 0.999 ? ` (scaled to ${Math.round(out.scale * 100)}%: the browser cannot draw the full size)` : ''}.`,
+          statusMessage: `Saved ${out.width} × ${out.height} px image${out.scale < 0.999 ? ` (scaled to ${Math.round(out.scale * 100)}%: the browser cannot draw the full size)` : out.scale > 1.001 ? ` (${+out.scale.toFixed(2)}× working-mask resolution)` : ''}.`,
         });
       } finally {
         ctx.store.setState({ savingView: false });

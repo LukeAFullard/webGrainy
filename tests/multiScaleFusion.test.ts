@@ -19,6 +19,7 @@ import { computeWorkspaceReports, photoCutoffs } from '../src/modules/siteWorksp
 import { sanitizeProvenance } from '../src/modules/archiveSanitize.js';
 import { withinSiteSettingDifferences } from '../src/modules/siteProvenance.js';
 import { applyEvent, describeActivity, newActivity, startPhoto } from '../src/ui/progress.js';
+import { computeViewExportDimensions } from '../src/ui/canvasViewport.js';
 import { sanitizeAnalysisParams } from '../src/ui/savedSettings.js';
 import type { SitePhotoInput } from '../src/modules/siteTypes.js';
 
@@ -593,6 +594,25 @@ describe('multiScaleFusion', () => {
       );
       expect(mixedSite.dCutoffCommonMm).toBeCloseTo(15, 6);
       expect(mixedSite.validGrainCount).toBe(12); // 6 cobbles from each photo
+    });
+
+    it('exports overlay PNG at working-mask resolution for upscaled multi-scale photos without shrinking native photos', () => {
+      // 451x451 photo analysed with 4x multi-scale -> exports 1804x1804 (scale 4)
+      expect(computeViewExportDimensions(451, 451, 4, 40e6)).toEqual({
+        width: 1804,
+        height: 1804,
+        scale: 4,
+      });
+      // Downscaled working mask (0.25x on 4000x3000 photo) -> stays at native 4000x3000 (scale 1)
+      expect(computeViewExportDimensions(4000, 3000, 0.25, 40e6)).toEqual({
+        width: 4000,
+        height: 3000,
+        scale: 1,
+      });
+      // Respects canvas area limit if upscaled photo would exceed maxArea
+      const clamped = computeViewExportDimensions(2000, 2000, 4, 16.7e6);
+      expect(clamped.width * clamped.height).toBeLessThanOrEqual(16.8e6);
+      expect(clamped.scale).toBeCloseTo(Math.sqrt(16.7e6 / 4e6), 4);
     });
   });
 });

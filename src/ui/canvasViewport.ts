@@ -856,10 +856,13 @@ export class CanvasViewport {
 
   /**
    * The photo as it is drawn on screen (mask colours and opacity, ellipses, orientation lines,
-   * flags, ROI / exclusions, calibration line) as a PNG at the photo's own resolution: the whole
-   * photo, or only the part visible in the view. Very large outputs are scaled down to what the
-   * browser can draw (`scale` < 1). Lines and markers are thickened with the output size so
-   * they read as on screen. Null when no photo is shown or the browser cannot encode it.
+   * flags, ROI / exclusions, calibration line) as a PNG: the whole photo, or only the part
+   * visible in the view. When an upscaled working mask exists (e.g. multi-scale 2×/4× on a small
+   * photo) and any grain overlay is shown, exports at the mask's resolution so sub-pixel outlines
+   * stay crisp instead of being downsampled back to the small photo grid. Very large outputs are
+   * scaled down to what the browser can draw (`scale` < target). Lines and markers are thickened
+   * with the output size so they read as on screen. Null when no photo is shown or the browser
+   * cannot encode it.
    */
   async exportViewImage(area: 'photo' | 'visible'): Promise<{ blob: Blob; width: number; height: number; scale: number } | null> {
     if (!this.photo || !this.imageBitmap) return null;
@@ -876,11 +879,17 @@ export class CanvasViewport {
     }
     const cw = x1 - x0;
     const ch = y1 - y0;
+    const hasGrainOverlay =
+      this.session !== null &&
+      (this.overlays.instanceIds ||
+        this.overlays.wentworthColors ||
+        this.overlays.ellipses ||
+        this.overlays.orientations ||
+        this.overlays.borderTruncated);
+    const targetScale = hasGrainOverlay ? this.session!.workingImage.effectiveScaleFactor : 1;
     // Browser canvas limits: 16384 px a side, and about 16.7 MP on Safari (try more elsewhere).
     for (const maxArea of [40e6, 16.7e6, 8e6]) {
-      const scale = Math.min(1, 16384 / Math.max(cw, ch), Math.sqrt(maxArea / (cw * ch)));
-      const ow = Math.max(1, Math.round(cw * scale));
-      const oh = Math.max(1, Math.round(ch * scale));
+      const { width: ow, height: oh, scale } = computeViewExportDimensions(cw, ch, targetScale, maxArea);
       const blob = await this.drawViewImage(x0, y0, cw, ch, ow, oh);
       if (blob) return { blob, width: ow, height: oh, scale };
     }
@@ -973,6 +982,27 @@ export class CanvasViewport {
     lctx.lineTo(size / 2, size / 2 + 8);
     lctx.stroke();
   }
+}
+
+/**
+ * Computes the output pixel dimensions and pixels-per-photo-pixel scale for `exportViewImage`,
+ * targeting `max(1, targetScale)` so upscaled multi-scale masks stay crisp while never shrinking
+ * below native photo resolution (except to fit browser canvas side/area limits).
+ */
+export function computeViewExportDimensions(
+  cropWidth: number,
+  cropHeight: number,
+  targetScale: number,
+  maxArea: number,
+  maxSide = 16384,
+): { width: number; height: number; scale: number } {
+  const desired = Number.isFinite(targetScale) && targetScale > 1 ? targetScale : 1;
+  const scale = Math.min(desired, maxSide / Math.max(cropWidth, cropHeight), Math.sqrt(maxArea / (cropWidth * cropHeight)));
+  return {
+    width: Math.max(1, Math.round(cropWidth * scale)),
+    height: Math.max(1, Math.round(cropHeight * scale)),
+    scale,
+  };
 }
 
 function isInteractiveFocused(): boolean {
