@@ -123,7 +123,7 @@ To record them all, with the voiceover, in Google Colab and save them to Google 
 | Getting started | `01-welcome`, `02-good-photos`, `03-first-analysis`, `04-choosing-a-model` |
 | Scale | `05-set-scale`, `06-known-and-copied-scale`, `07-rectify` |
 | Areas and outlines | `08-areas`, `09-inspect-grains`, `10-edit-outlines`, `11-display-and-save-image` |
-| Analysis settings | `12-analysis-settings`, `13-fine-grains-and-enhance` |
+| Analysis settings | `12-analysis-settings`, `13-fine-grains-and-enhance`, `26-multi-scale` |
 | Results | `14-photo-results`, `15-site-results`, `16-statistics-settings`, `17-many-photos-and-sites`, `18-compare-sites`, `19-surveys-over-time` |
 | Keeping and sharing results | `20-download-results`, `21-export-and-report`, `22-geotiff-and-gis`, `23-save-and-reopen`, `24-help-and-good-practice`, `25-results-in-gis` |
 

@@ -39,6 +39,8 @@
     ["Ctrl\\+", "Control "],
     ["\\+ New\\b", "Plus New"],
     ["(\\d)%", "\\1 percent"],
+    ["[Mm]ulti-scale\\b", "multi scale"],
+    ["×\\s*\\+\\s*", " times plus "],
     ["×(\\d+(?:\\.\\d+)?)", "\\1 times"],
     ["(\\d+(?:\\.\\d+)?)×", "\\1 times"],
     ["(\\d+(?:\\.\\d+)?)x\\b", "\\1 x"],
