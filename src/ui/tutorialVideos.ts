@@ -8,7 +8,7 @@ export const TUTORIAL_PLAYLIST_ID = 'PLGmpSTOJKOfQ';
 export const TUTORIAL_PLAYLIST_URL = `https://www.youtube.com/playlist?list=${TUTORIAL_PLAYLIST_ID}`;
 
 export interface TutorialVideo {
-  /** Tutorial number (1-25). */
+  /** Tutorial number (1-26). */
   n: number;
   title: string;
   /** YouTube video id. */
@@ -52,6 +52,7 @@ export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = [
     videos: [
       { n: 12, title: 'Analysis settings explained', id: 'VIuaFYJx3zQ' },
       { n: 13, title: 'Fine grains and image enhancement', id: 'yEA8lBU4QxE' },
+      { n: 26, title: 'Multi-scale analysis', id: '7qcNPMAHKrs' },
     ],
   },
   {

@@ -366,7 +366,7 @@ export function renderHelpModalHtml(focus: HelpKey | null): string {
         <button type="button" class="btn btn-sm" data-action="close-modal" autofocus>Close</button>
       </div>
       <div class="modal-body" tabindex="0">
-        <p class="help-intro"><strong>New here?</strong> <button type="button" class="btn btn-sm" data-action="show-guide">Show the getting-started guide</button> <button type="button" class="btn btn-sm" data-open-modal="shortcuts">Keyboard shortcuts</button> (or press <kbd>?</kbd>) <a class="btn btn-sm" href="${esc(TUTORIAL_PLAYLIST_URL)}" target="_blank" rel="noopener noreferrer" title="25 short video tutorials on YouTube (opens in a new tab)">Video tutorials ↗</a></p>
+        <p class="help-intro"><strong>New here?</strong> <button type="button" class="btn btn-sm" data-action="show-guide">Show the getting-started guide</button> <button type="button" class="btn btn-sm" data-open-modal="shortcuts">Keyboard shortcuts</button> (or press <kbd>?</kbd>) <a class="btn btn-sm" href="${esc(TUTORIAL_PLAYLIST_URL)}" target="_blank" rel="noopener noreferrer" title="26 short video tutorials on YouTube (opens in a new tab)">Video tutorials ↗</a></p>
         <p class="help-intro">The defaults are the settings that were tested. For most photos: calibrate the scale, check the outlines, and set the field-count cutoff if you compare with a pebble count. Change other settings only for the reasons below, and note what you changed (exports record all settings).</p>
         ${focus ? topicHtml(focus, true) : ''}
         ${focus ? '<h3 class="help-group">All settings</h3>' : ''}
