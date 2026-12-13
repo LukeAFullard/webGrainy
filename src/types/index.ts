@@ -299,7 +299,11 @@ export interface AnalysisConfig {
    * masks across resolutions so large cobbles stay intact while fine grains gain pixels.
    */
   multiScale?: MultiScaleMode;
-  /** Maximum working-image side length (px) for multi-scale analysis (default 4096 for both modes). */
+  /**
+   * Maximum side length (px) of a multi-scale pass (default 4096; at most MAX_MULTI_SCALE_SIDE,
+   * 8192). Finer passes beyond it are shrunk to fit or left out. Larger caps cost memory (about
+   * 57 bytes per pixel of the finest pass), time and storage.
+   */
   multiScaleMaxSide?: number;
   /**
    * Enlarge the working image by this factor before inference (e.g. 1.5). In testing this
@@ -344,6 +348,8 @@ export interface AnalysisProvenance {
   multiScale?: Exclude<MultiScaleMode, 'off'>;
   /** Effective scale factors (working px / original px) of every fused pass, coarsest to finest. */
   multiScaleScales?: number[];
+  /** "Max pass size" (px) the multi-scale run was planned with (recorded with multiScale). */
+  multiScaleMaxSide?: number;
   /** Working image enlarged by this factor for fine gravel (U-Net), if any. */
   fineGrainUpscale?: number;
   /** Size the photo was decoded at when it was larger than MAX_DECODE_PIXELS. */
@@ -358,7 +364,10 @@ export interface AnalysisProvenance {
 
 export interface SerializedAnalysisSession {
   version: 1;
+  /** The label mask (working-image px); empty when `workingMasksRle` holds it instead. */
   workingMasks: Int32Array;
+  /** The label mask run-length encoded as `[id, count, …]` (see maskRle.ts). */
+  workingMasksRle?: Int32Array;
   workingImage: WorkingImageResult;
   recommendation: ModelRecommendation;
   calibration?: CalibrationResult;

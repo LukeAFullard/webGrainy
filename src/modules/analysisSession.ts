@@ -35,6 +35,7 @@ import {
   type GrainHullCache,
 } from './morphometricsExt.js';
 import { photoSizeHistogram, type SizeHistogram } from './histograms.js';
+import { decodeLabelRle, encodeLabelRle } from './maskRle.js';
 import { buildContourGeoJson, buildContourSvg, encodeMaskPng, encodeMaskPngCompressed, resizeLabelsNearest, type GrainSvgStyle } from './exportFormats.js';
 import { computeSedimentStats, filterBorderGrains, grainPassesSizeCutoffs, summaryCsvRows } from './sedimentStats.js';
 import {
@@ -90,11 +91,31 @@ function rescaleGrainToOriginal(
 /** Working-image median b-axis (px) below which enlarging ×1.5 helped U-Net (validation/preprocessing). */
 export const FINE_GRAIN_MEDIAN_PX = 20;
 
+/**
+ * Full (decoded) label masks are kept in memory only for the most recently used sessions, up to
+ * this many bytes in total; the others are held run-length encoded (typically 50-200× smaller)
+ * and decoded again on use. Large multi-scale masks (50-200 MB each) would otherwise fill the
+ * tab's memory when a site with many photos is open. At least MIN_RESIDENT_MASK_SESSIONS stay
+ * decoded, so switching between two photos never re-decodes.
+ */
+export const RESIDENT_MASK_BUDGET_BYTES = 768 * 1024 * 1024;
+export const MIN_RESIDENT_MASK_SESSIONS = 2;
+const maskResidency = {
+  budgetBytes: RESIDENT_MASK_BUDGET_BYTES,
+  minSessions: MIN_RESIDENT_MASK_SESSIONS,
+  clock: 0,
+  sessions: [] as Array<WeakRef<AnalysisSession>>,
+};
+
 export class AnalysisSession {
   readonly workingImage: WorkingImageResult;
   readonly recommendation: ModelRecommendation;
 
-  private readonly workingMasks: Int32Array;
+  /** The label mask: decoded (`fullMasks`) or run-length encoded (`rleMasks`), never both null. */
+  private fullMasks: Int32Array | null;
+  private rleMasks: Int32Array | null;
+  /** Last use of the decoded mask (maskResidency.clock), for least-recently-used eviction. */
+  private masksUsedAt = 0;
   private workingGrains: GrainMorphometrics[];
   private grains: GrainMorphometrics[];
   private stats: SedimentStatsReport;
@@ -123,7 +144,9 @@ export class AnalysisSession {
   constructor(params: {
     workingImage: WorkingImageResult;
     recommendation: ModelRecommendation;
-    masks: Int32Array;
+    /** The label mask (working-image px), or `masksRle` (see maskRle.ts) instead. */
+    masks?: Int32Array;
+    masksRle?: Int32Array;
     workingGrains: GrainMorphometrics[];
     calibration?: CalibrationResult;
     excludeBorder?: boolean;
@@ -141,7 +164,16 @@ export class AnalysisSession {
     this.roiConfig = params.roiConfig;
     this.provenance = params.provenance;
     this.recommendation = params.recommendation;
-    this.workingMasks = params.masks;
+    if (params.masks !== undefined) {
+      this.fullMasks = params.masks;
+      this.rleMasks = null;
+      AnalysisSession.addResident(this);
+    } else if (params.masksRle !== undefined) {
+      this.fullMasks = null;
+      this.rleMasks = params.masksRle;
+    } else {
+      throw new Error('AnalysisSession needs masks or masksRle.');
+    }
     this.workingGrains = params.workingGrains.map(cloneGrain);
     this.calibration = params.calibration;
     this.excludeBorder = params.excludeBorder ?? true;
@@ -149,6 +181,70 @@ export class AnalysisSession {
     this.grains = [];
     this.stats = computeSedimentStats([], { excludeBorder: this.excludeBorder });
     this.recomputeDerivedState(false);
+  }
+
+  /**
+   * The label mask, decoded on first use after it was set aside (see RESIDENT_MASK_BUDGET_BYTES).
+   * Methods take it once and finish with it synchronously, so a set-aside never loses an edit:
+   * setting aside only drops this session's reference after encoding the current contents.
+   */
+  private get workingMasks(): Int32Array {
+    let m = this.fullMasks;
+    if (m === null) {
+      m = decodeLabelRle(this.rleMasks!, this.workingImage.width * this.workingImage.height);
+      this.fullMasks = m;
+      this.rleMasks = null;
+      AnalysisSession.addResident(this);
+    }
+    this.masksUsedAt = ++maskResidency.clock;
+    return m;
+  }
+
+  /** The label mask run-length encoded (for storage), without decoding it if set aside. */
+  getWorkingMasksRle(): Int32Array {
+    return this.fullMasks !== null ? encodeLabelRle(this.fullMasks) : this.rleMasks!.slice();
+  }
+
+  /** Whether the decoded label mask is in memory (false: set aside run-length encoded). */
+  hasDecodedMasks(): boolean {
+    return this.fullMasks !== null;
+  }
+
+  /** Sets the decoded mask aside (run-length encoded), e.g. for a photo not in use. */
+  private setMasksAside(): void {
+    if (this.fullMasks === null) return;
+    this.rleMasks = encodeLabelRle(this.fullMasks);
+    this.fullMasks = null;
+  }
+
+  /** Records a newly decoded mask and sets older ones aside while over the memory budget. */
+  private static addResident(session: AnalysisSession): void {
+    session.masksUsedAt = ++maskResidency.clock;
+    const live: AnalysisSession[] = [];
+    for (const ref of maskResidency.sessions) {
+      const s = ref.deref();
+      if (s !== undefined && s !== session && s.fullMasks !== null) live.push(s);
+    }
+    live.push(session);
+    let bytes = 0;
+    for (const s of live) bytes += s.fullMasks!.byteLength;
+    live.sort((a, b) => a.masksUsedAt - b.masksUsedAt);
+    let i = 0;
+    while (bytes > maskResidency.budgetBytes && live.length - i > maskResidency.minSessions) {
+      const oldest = live[i++]!;
+      if (oldest === session) continue;
+      bytes -= oldest.fullMasks!.byteLength;
+      oldest.setMasksAside();
+    }
+    maskResidency.sessions = live.slice(i).map((s) => new WeakRef(s));
+  }
+
+  /** Test hook: change the decoded-mask memory budget; returns the previous settings. */
+  static configureMaskResidency(opts: { budgetBytes?: number; minSessions?: number }): { budgetBytes: number; minSessions: number } {
+    const prev = { budgetBytes: maskResidency.budgetBytes, minSessions: maskResidency.minSessions };
+    if (opts.budgetBytes !== undefined) maskResidency.budgetBytes = opts.budgetBytes;
+    if (opts.minSessions !== undefined) maskResidency.minSessions = opts.minSessions;
+    return prev;
   }
 
   /** Manual outline edits (split, merge, delete, add) in these results; re-analysing discards them. */
@@ -200,8 +296,13 @@ export class AnalysisSession {
   }
 
   getResult(): PostProcessResult {
+    // `masks` is read on demand, so callers that only need the grains do not decode a mask
+    // that was set aside.
+    const self = this;
     return {
-      masks: this.workingMasks,
+      get masks(): Int32Array {
+        return self.workingMasks;
+      },
       width: this.workingImage.width,
       height: this.workingImage.height,
       grains: this.grains.map(cloneGrain),
@@ -373,7 +474,9 @@ export class AnalysisSession {
   toSerialized(): SerializedAnalysisSession {
     return {
       version: 1,
-      workingMasks: this.workingMasks.slice(),
+      // Stored run-length encoded (typically 50-200× smaller); fromSerialized reads both forms.
+      workingMasks: new Int32Array(0),
+      workingMasksRle: this.getWorkingMasksRle(),
       workingImage: {
         ...this.workingImage,
         data: this.workingImage.data.slice(),
@@ -407,20 +510,22 @@ export class AnalysisSession {
       data;
     const provenance = data.provenance;
     const expectedLen = workingImage.width * workingImage.height;
-    if (
-      workingImage.width <= 0 ||
-      workingImage.height <= 0 ||
-      workingMasks.length !== expectedLen
-    ) {
-      throw new RangeError(
-        `Serialized workingMasks length (${workingMasks.length}) does not match ${workingImage.width}x${workingImage.height}.`,
-      );
+    if (workingImage.width <= 0 || workingImage.height <= 0) {
+      throw new RangeError(`Serialized working image size ${workingImage.width}x${workingImage.height} is invalid.`);
     }
-
-    const masksCopy =
-      workingMasks instanceof Int32Array
-        ? workingMasks.slice()
-        : new Int32Array(workingMasks);
+    const rle = data.workingMasksRle;
+    let masksCopy: Int32Array;
+    if (rle !== undefined && rle.length > 0) {
+      // decodeLabelRle checks the runs cover exactly width × height pixels.
+      masksCopy = decodeLabelRle(rle instanceof Int32Array ? rle : new Int32Array(rle), expectedLen);
+    } else {
+      if (workingMasks.length !== expectedLen) {
+        throw new RangeError(
+          `Serialized workingMasks length (${workingMasks.length}) does not match ${workingImage.width}x${workingImage.height}.`,
+        );
+      }
+      masksCopy = workingMasks instanceof Int32Array ? workingMasks.slice() : new Int32Array(workingMasks);
+    }
     const workingImageCopy: WorkingImageResult = {
       ...workingImage,
       data:

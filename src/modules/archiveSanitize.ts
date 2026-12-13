@@ -11,7 +11,7 @@ import type { AnalysisConfig, AnalysisProvenance, CalibrationResult, ModelId, Mo
 import { MAX_FINE_GRAIN_UPSCALE } from './imagePreprocess.js';
 import { cleanGeoKeys } from './georef.js';
 import { MODEL_FILES } from './modelCache.js';
-import { MULTI_SCALE_MODES } from './multiScaleFusion.js';
+import { MAX_MULTI_SCALE_SIDE, MULTI_SCALE_MODES } from './multiScaleFusion.js';
 import { POSTPROCESS_LIMITS, isValidPostProcessValue } from './postprocessCore.js';
 import type { RoiExclusionConfig } from './roiAndRectify.js';
 import type { PhotoEnhancementInfo, PhotoGeoreference, PhotoProcessingStep, SitePhotoMetadata } from './siteTypes.js';
@@ -113,6 +113,9 @@ export function sanitizeProvenance(raw: unknown, effectiveScaleFactor: number): 
     raw['multiScaleScales'].length <= 8 &&
     (raw['multiScaleScales'] as unknown[]).every((v) => finite(v) && v > 0 && v <= 16)
       ? { multiScaleScales: [...(raw['multiScaleScales'] as number[])] }
+      : {}),
+    ...(Number.isInteger(raw['multiScaleMaxSide']) && inRange(raw['multiScaleMaxSide'], 1, MAX_MULTI_SCALE_SIDE)
+      ? { multiScaleMaxSide: raw['multiScaleMaxSide'] as number }
       : {}),
     ...(inRange(raw['fineGrainUpscale'], 1, MAX_FINE_GRAIN_UPSCALE) && raw['fineGrainUpscale'] > 1 ? { fineGrainUpscale: raw['fineGrainUpscale'] } : {}),
     ...(isObj(decoded) && Number.isInteger(decoded['width']) && Number.isInteger(decoded['height']) && (decoded['width'] as number) > 0 && (decoded['height'] as number) > 0

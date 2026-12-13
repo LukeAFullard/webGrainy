@@ -1,4 +1,5 @@
 /** Results panel (This photo / Whole site): summary, settings, PSD, adequacy, shape and fabric tabs. */
+import { SAFE_MULTI_SCALE_SIDE } from '../../modules/multiScaleFusion.js';
 import { computeFabricRoseStats } from '../../modules/morphometricsExt.js';
 import { aspectRatioCounts, sizeHistogramFromWentworth } from '../../modules/histograms.js';
 import { computeEffectiveDetectionLimit, getPhotoQualityWarnings } from '../../modules/photoQuality.js';
@@ -401,7 +402,9 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
             rawMinB > 0 && effScale > 1
               ? ` · pixel cutoff ${rawMinB} working px (${effMinB.toFixed(1)} photo px)`
               : '';
-          return `<div class="basis-banner">Multi-scale (${esc(scalesText)}${esc(cutoffText)})</div>`;
+          const capText =
+            prov.multiScaleMaxSide !== undefined && prov.multiScaleMaxSide > SAFE_MULTI_SCALE_SIDE ? ` · max pass ${prov.multiScaleMaxSide} px` : '';
+          return `<div class="basis-banner">Multi-scale (${esc(scalesText)}${esc(capText)}${esc(cutoffText)})</div>`;
         }
         const hint = activeSession.getFineGrainHint();
         if (hint.enlarged !== null) {

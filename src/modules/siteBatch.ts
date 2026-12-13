@@ -65,7 +65,7 @@ export const MAX_DECODE_PIXELS = 16_777_216;
  * Working-image pixels per photo pixel that the next analysis of a `width` × `height` photo will
  * use: the decode limit (MAX_DECODE_PIXELS, as in decodeWithinPixelLimit), then the scale mode
  * (workingScaleFor, applied to the decoded size), then multi-scale (finest level) or fine-grain
- * upscale. For converting settings given in working pixels (Min size) to and from mm before analysing.
+ * upscale (`multiScaleMaxSide`: the "Max pass size" cap). For converting settings given in working pixels (Min size) to and from mm before analysing.
  */
 export function analysisWorkingScale(
   width: number,
@@ -73,13 +73,14 @@ export function analysisWorkingScale(
   scaleMode: ScaleMode,
   fineGrainUpscale?: number,
   multiScale?: MultiScaleMode,
+  multiScaleMaxSide?: number,
 ): number {
   const px = width * height;
   const k = px > MAX_DECODE_PIXELS ? Math.sqrt(MAX_DECODE_PIXELS / px) : 1;
   const dw = Math.max(1, Math.floor(width * k));
   const dh = Math.max(1, Math.floor(height * k));
   if (multiScale !== undefined && multiScale !== 'off') {
-    const levels = planMultiScaleLevels(dw, dh, width, height, scaleMode, multiScale);
+    const levels = planMultiScaleLevels(dw, dh, width, height, scaleMode, multiScale, multiScaleMaxSide);
     return levels[levels.length - 1]!.effectiveScaleFactor;
   }
   const up = fineGrainUpscale !== undefined && Number.isFinite(fineGrainUpscale) && fineGrainUpscale > 1 ? fineGrainUpscale : 1;

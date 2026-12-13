@@ -6,6 +6,7 @@ import type { GrainMorphometrics, Point2D, SizeMetric } from '../types/index.js'
 import type { AnalysisSession } from '../modules/pipelineController.js';
 import type { PhotoRecord } from '../modules/projectStorage.js';
 import type { EditorToolMode, OverlaySettings } from './state.js';
+import { overlayRasterSize, paintLabelOverlay } from './overlayRaster.js';
 
 export interface CanvasViewportCallbacks {
   onInspectGrain: (grainId: number | null) => void;
@@ -633,13 +634,15 @@ export class CanvasViewport {
     }
     const wi = this.session.workingImage;
     const masks = this.session.getWorkingMasks();
-    this.maskOffscreen.width = wi.width;
-    this.maskOffscreen.height = wi.height;
+    // Above the browser's canvas limit the overlay is painted smaller (it is drawn scaled to
+    // the photo anyway); a full-size canvas there would be refused and draw nothing.
+    const size = overlayRasterSize(wi.width, wi.height);
+    this.maskOffscreen.width = size.width;
+    this.maskOffscreen.height = size.height;
     const ctx = this.maskOffscreen.getContext('2d');
     if (!ctx) return;
 
-    const imgData = ctx.createImageData(wi.width, wi.height);
-    const data = imgData.data;
+    const imgData = ctx.createImageData(size.width, size.height);
 
     const grainMap = new Map<number, GrainMorphometrics>();
     for (const g of this.session.getResult().grains) {
@@ -650,19 +653,8 @@ export class CanvasViewport {
     // draw them grey and hatched so they do not look like measured grains.
     const excluded = this.session.getRoiFilterResult()?.excludedGrainIds;
     const colorCache = new Map<number, [number, number, number]>();
-    for (let i = 0; i < masks.length; i++) {
-      const id = masks[i] ?? 0;
-      if (id <= 0) continue;
-      if (excluded?.has(id)) {
-        const x = i % wi.width;
-        const y = (i - x) / wi.width;
-        const p = i * 4;
-        data[p] = 140;
-        data[p + 1] = 140;
-        data[p + 2] = 140;
-        data[p + 3] = ((x + y) >> 2) & 1 ? 150 : 25;
-        continue;
-      }
+    paintLabelOverlay(masks, wi.width, wi.height, imgData.data, size.width, size.height, (id) => {
+      if (excluded?.has(id)) return null;
       let rgb = colorCache.get(id);
       if (!rgb) {
         if (this.overlays.wentworthColors) {
@@ -673,12 +665,8 @@ export class CanvasViewport {
         }
         colorCache.set(id, rgb);
       }
-      const p = i * 4;
-      data[p] = rgb[0];
-      data[p + 1] = rgb[1];
-      data[p + 2] = rgb[2];
-      data[p + 3] = 255;
-    }
+      return rgb;
+    });
     ctx.putImageData(imgData, 0, 0);
   }
 

@@ -3,6 +3,7 @@ import type { PhotoFilter } from './photoList.js';
 import { DEFAULT_SITE_OPTIONS } from '../modules/siteOptions.js';
 import type { HelpKey } from './help.js';
 import { DEFAULT_POSTPROCESS_OPTIONS } from '../modules/postprocessCore.js';
+import { SAFE_MULTI_SCALE_SIDE } from '../modules/multiScaleFusion.js';
 import { DEFAULT_RETENTION_DAYS } from '../modules/retention.js';
 import { readReportOptions } from './prefs.js';
 import type { ReportOptions } from './report.js';
@@ -63,6 +64,11 @@ export interface UiAnalysisParams {
   scaleMode: ScaleMode;
   /** Optional multi-scale pyramid analysis (see MultiScaleMode). */
   multiScale: MultiScaleMode;
+  /**
+   * "Max pass size": the longest side (px) a multi-scale pass may have (one of
+   * MULTI_SCALE_MAX_SIDE_CHOICES; above SAFE_MULTI_SCALE_SIDE the sidebar warns).
+   */
+  multiScaleMaxSide: number;
   applyClahe: boolean;
   claheClipLimit: number;
   excludeBorder: boolean;
@@ -343,6 +349,7 @@ export function toAnalysisConfig(
     cpsamWeights: params.cpsamWeights,
     scaleMode: params.scaleMode,
     multiScale: params.multiScale,
+    ...(params.multiScale !== 'off' ? { multiScaleMaxSide: params.multiScaleMaxSide } : {}),
     applyClahe: params.applyClahe,
     claheClipLimit: params.claheClipLimit,
     excludeBorder: params.excludeBorder,
@@ -367,6 +374,7 @@ export function defaultAnalysisParams(): UiAnalysisParams {
   cpsamWeights: 'auto',
   scaleMode: 'auto',
   multiScale: 'off',
+  multiScaleMaxSide: SAFE_MULTI_SCALE_SIDE,
   applyClahe: false,
   claheClipLimit: 2.0,
   excludeBorder: true,

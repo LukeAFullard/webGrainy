@@ -1,4 +1,4 @@
-/** Regression (re-audit blocker 3): project archives of any size (binary v2), v1 still imports. */
+/** Regression (re-audit blocker 3): project archives of any size (binary v2/v3), v1 and v2 still import. */
 import { describe, expect, it } from 'vitest';
 import {
   AnalysisSession,
@@ -15,6 +15,7 @@ import {
   type SiteRecord,
 } from '../src/index.js';
 import { ARCHIVE_V2_MAGIC } from '../src/modules/projectStorage.js';
+import { decodeLabelRle, encodeLabelRle } from '../src/modules/maskRle.js';
 import { createProjectMockIDB } from './helpers/projectMockIdb.js';
 
 const site: SiteRecord = { siteId: 'S', name: 'Bar', createdAt: 1, updatedAt: 1, options: { poolingMode: 'physical-area' }, photoOrder: [] };
@@ -51,10 +52,12 @@ describe('project archive v2', () => {
     await savePhotoResult({ photoId: 'P', status: 'done', serializedSession: s.toSerialized(), updatedAt: 1 }, a);
     const blob = await exportProjectArchive('S', a);
     const header = await headerOf(blob);
-    expect(header['version']).toBe(2);
+    expect(header['version']).toBe(3);
     expect(JSON.stringify(header)).not.toMatch(/Base64/);
-    // Payload: 5 + 2 image bytes + 40*30*4 mask bytes; no working-image pixels kept.
-    expect(header['payloadBytes']).toBe(5 + 2 + 40 * 30 * 4);
+    // Payload: 5 + 2 image bytes + the run-length mask (not 40*30*4 raw bytes); no working pixels.
+    const rleBytes = encodeLabelRle(s.getWorkingMasks()).length * 4;
+    expect(rleBytes).toBeLessThan(40 * 30 * 4 / 10);
+    expect(header['payloadBytes']).toBe(5 + 2 + rleBytes);
 
     const b = { indexedDB: createProjectMockIDB() };
     const id = await importProjectArchive(blob, b);
@@ -101,7 +104,8 @@ describe('project archive v2', () => {
         photoId: 'P', status: 'done', updatedAt: 1,
         serializedSession: {
           ...s, workingMasks: undefined,
-          workingMasksBase64: b64(new Uint8Array(s.workingMasks.buffer)),
+          workingMasksRle: undefined,
+          workingMasksBase64: b64(new Uint8Array(decodeLabelRle(s.workingMasksRle!, 40 * 30).buffer)),
           workingImage: { ...s.workingImage, data: undefined, dataBase64: b64(new Uint8Array(40 * 30 * 4)) },
         },
       }],
@@ -110,6 +114,38 @@ describe('project archive v2', () => {
     await importProjectArchive(new Blob([JSON.stringify(v1)]), db);
     expect(Array.from(new Uint8Array(await (await getPhoto('P', db))!.imageBlob.arrayBuffer()))).toEqual([4, 2]);
     expect(AnalysisSession.fromSerialized((await getPhotoResult('P', db))!.serializedSession!).getResult().grainCount).toBe(2);
+  });
+
+  it('still imports v2 archives with raw Int32 masks, and stores results run-length encoded', async () => {
+    const a = { indexedDB: createProjectMockIDB() };
+    await saveSite({ ...site, photoOrder: ['P'] }, a);
+    await savePhoto({ photoId: 'P', siteId: 'S', label: 'q', width: 80, height: 60, addedAt: 1, included: true, imageBlob: new Blob([new Uint8Array([1, 2])]) }, a);
+    const s = session();
+    await savePhotoResult({ photoId: 'P', status: 'done', serializedSession: s.toSerialized(), updatedAt: 1 }, a);
+    const v3 = await exportProjectArchive('S', a);
+    // Rebuild it as a v2 file: the raw mask appended to the payload, referenced by workingMasksRef.
+    const head = new Uint8Array(await v3.slice(0, 12).arrayBuffer());
+    const oldLen = new DataView(head.buffer).getUint32(8, true);
+    const header = await headerOf(v3);
+    const payload = v3.slice(12 + oldLen);
+    const raw = new Uint8Array(s.getWorkingMasks().slice().buffer);
+    type R = { serializedSession: Record<string, unknown> };
+    const ss = (header['results'] as R[])[0]!.serializedSession;
+    delete ss['workingMasksRleRef'];
+    ss['workingMasksRef'] = { offset: payload.size, length: raw.byteLength };
+    header['version'] = 2;
+    header['payloadBytes'] = payload.size + raw.byteLength;
+    const h = new TextEncoder().encode(JSON.stringify(header));
+    const len = new Uint8Array(4);
+    new DataView(len.buffer).setUint32(0, h.byteLength, true);
+    const v2 = new Blob([new TextEncoder().encode(ARCHIVE_V2_MAGIC), len, h, payload, raw]);
+
+    const b = { indexedDB: createProjectMockIDB() };
+    await importProjectArchive(v2, b);
+    const stored = (await getPhotoResult('P', b))!.serializedSession!;
+    expect(stored.workingMasks.length).toBe(0);
+    expect(Array.from(decodeLabelRle(stored.workingMasksRle!, 40 * 30))).toEqual(Array.from(s.getWorkingMasks()));
+    expect(AnalysisSession.fromSerialized(stored).getResult().grains.map((g) => g.id)).toEqual([7, 70000]);
   });
 
   it('rejects byte references outside the payload', async () => {
@@ -175,16 +211,35 @@ describe('project import checks (audit S12)', () => {
 
   it('rejects two results sharing one mask, and a mask of the wrong size, before decoding it', async () => {
     const blob = await twoPhotoArchive();
-    type R = { serializedSession: { workingMasksRef: unknown; workingImage: { width: number } } };
+    type R = { serializedSession: { workingMasksRleRef: unknown; workingImage: { width: number } } };
     const shared = await withHeader(blob, (h) => {
       const rs = h['results'] as R[];
-      rs[1]!.serializedSession.workingMasksRef = rs[0]!.serializedSession.workingMasksRef;
+      rs[1]!.serializedSession.workingMasksRleRef = rs[0]!.serializedSession.workingMasksRleRef;
     });
     await expect(importProjectArchive(shared, { indexedDB: createProjectMockIDB() })).rejects.toThrow(/bytes shared with/);
     const wrong = await withHeader(blob, (h) => {
       (h['results'] as R[])[0]!.serializedSession.workingImage.width = 41;
     });
-    await expect(importProjectArchive(wrong, { indexedDB: createProjectMockIDB() })).rejects.toThrow(/mask size does not match/);
+    // A run-length mask is checked to cover exactly width × height pixels.
+    await expect(importProjectArchive(wrong, { indexedDB: createProjectMockIDB() })).rejects.toThrow(/run-length mask covers 1200 pixels, expected 1230/i);
+    const huge = await withHeader(blob, (h) => {
+      const r = (h['results'] as Array<{ serializedSession: { workingMasksRleRef: { length: number } } }>)[0]!;
+      r.serializedSession.workingMasksRleRef.length = 40 * 30 * 8 + 8;
+    });
+    // Caught before decoding: by the overlap check or the size check.
+    await expect(importProjectArchive(huge, { indexedDB: createProjectMockIDB() })).rejects.toThrow(/bytes shared with|mask size does not match|invalid byte reference/);
+  });
+
+  it('rejects a corrupt run-length mask (a run of length 0)', async () => {
+    const blob = await twoPhotoArchive();
+    const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    const hLen = new DataView(head.buffer).getUint32(8, true);
+    const header = await headerOf(blob);
+    const ref = (header['results'] as Array<{ serializedSession: { workingMasksRleRef: { offset: number } } }>)[0]!.serializedSession.workingMasksRleRef;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    // The first run's count (second Int32 of the mask) set to 0.
+    new DataView(bytes.buffer).setInt32(12 + hLen + ref.offset + 4, 0, true);
+    await expect(importProjectArchive(new Blob([bytes]), { indexedDB: createProjectMockIDB() })).rejects.toThrow(/run of length <= 0/);
   });
 
   it('F-08: rejects photos or masks pointing into the same bytes, even at different offsets', async () => {
@@ -195,11 +250,11 @@ describe('project import checks (audit S12)', () => {
       ps[1]!.imageRef = { ...ps[0]!.imageRef };
     });
     await expect(importProjectArchive(samePhoto, { indexedDB: createProjectMockIDB() })).rejects.toThrow(/bytes shared with/);
-    type R = { serializedSession: { workingMasksRef: { offset: number; length: number } } };
+    type R = { serializedSession: { workingMasksRleRef: { offset: number; length: number } } };
     const overlapping = await withHeader(blob, (h) => {
       const rs = h['results'] as R[];
-      const m0 = rs[0]!.serializedSession.workingMasksRef;
-      rs[1]!.serializedSession.workingMasksRef = { offset: m0.offset + 4, length: m0.length };
+      const m0 = rs[0]!.serializedSession.workingMasksRleRef;
+      rs[1]!.serializedSession.workingMasksRleRef = { offset: m0.offset + 8, length: m0.length };
     });
     await expect(importProjectArchive(overlapping, { indexedDB: createProjectMockIDB() })).rejects.toThrow(/bytes shared with|invalid byte reference/);
   });

@@ -1,5 +1,6 @@
 /** Left panel & landing page events: sites, photos, the guide, landing workflow tabs, batch buttons and analysis settings. */
 import { parseRetentionDays } from '../../modules/retention.js';
+import { MULTI_SCALE_MAX_SIDE_CHOICES, SAFE_MULTI_SCALE_SIDE } from '../../modules/multiScaleFusion.js';
 import { backupStatus, markSiteUsed, readBackupRecords } from '../backup.js';
 import { RETENTION_EXPLAINED_KEY, writeFlag, writeRetentionDays } from '../prefs.js';
 import type { PhotoRecord, SiteRecord } from '../../modules/projectStorage.js';
@@ -383,7 +384,7 @@ export function handleSidebarChange(target: ControlLike, ctx: EventContext): boo
     const activePhoto = getActivePhoto(st);
     const mmPerPx = activePhoto?.calibration?.mmPerPx;
     if (activePhoto && mmPerPx && Number.isFinite(mmPerPx) && mmPerPx > 0 && Number.isFinite(mm2) && mm2 > 0) {
-      const wScale = workingScaleFactorFor(activePhoto.width, activePhoto.height, st.analysisParams.scaleMode, activePhoto.analysisConfig?.fineGrainUpscale, st.analysisParams.multiScale);
+      const wScale = workingScaleFactorFor(activePhoto.width, activePhoto.height, st.analysisParams.scaleMode, activePhoto.analysisConfig?.fineGrainUpscale, st.analysisParams.multiScale, st.analysisParams.multiScaleMaxSide);
       const mmPerWorkPx = mmPerPx / wScale;
       const px2 = Math.max(4, Math.min(500, Math.round(mm2 / (mmPerWorkPx * mmPerWorkPx))));
       ctx.store.setState({ analysisParams: { ...st.analysisParams, minSize: px2 } });
@@ -406,8 +407,19 @@ export function handleSidebarChange(target: ControlLike, ctx: EventContext): boo
         return true;
       }
       next[paramKey] = parsed.value;
-    } else if (isSelect(target)) next[paramKey] = target.value;
-    ctx.store.setState({ analysisParams: next as unknown as typeof st.analysisParams });
+    } else if (isSelect(target)) {
+      if (paramKey === 'multiScaleMaxSide') {
+        const side = Number(target.value);
+        if (!MULTI_SCALE_MAX_SIDE_CHOICES.includes(side)) return true;
+        next[paramKey] = side;
+      } else next[paramKey] = target.value;
+    }
+    ctx.store.setState({
+      analysisParams: next as unknown as typeof st.analysisParams,
+      ...(paramKey === 'multiScaleMaxSide' && (next[paramKey] as number) > SAFE_MULTI_SCALE_SIDE
+        ? { statusMessage: `Max pass size ${String(next[paramKey])} px: needs much more memory and time. Not for phones or tablets (see the warning under Multi-scale).` }
+        : {}),
+    });
     if (paramKey === 'excludeBorder' && isInput(target)) {
       // Border exclusion only filters statistics, so apply it to analysed photos now and persist.
       const checked = target.checked === true;

@@ -15,6 +15,7 @@ import {
 } from './archiveSanitize.js';
 import { modelKindOf } from './modelCache.js';
 import { placeName } from './sitePlaces.js';
+import { decodeLabelRle, encodeLabelRle } from './maskRle.js';
 import { isIsoDate } from './surveyDate.js';
 import { MAX_FINE_GRAIN_UPSCALE, scaleModeLabel } from './imagePreprocess.js';
 import {
@@ -63,17 +64,26 @@ interface ArchivedPhotoRecord extends Omit<PhotoRecord, 'imageBlob' | 'originalB
   rectifyBackup?: ArchivedRectifyBackup;
 }
 
+/** Bytes of one result read from a binary archive: a raw (v2) or run-length (v3) mask. */
+interface ArchivedSessionBytes {
+  masks?: Uint8Array;
+  masksRle?: Uint8Array;
+  image: Uint8Array;
+}
+
 const ARCHIVE_IMAGE_MIME = /^image\/(jpeg|png|webp|gif|bmp|tiff|avif)$/i;
 function archiveMime(m: unknown): string {
   return typeof m === 'string' && ARCHIVE_IMAGE_MIME.test(m) ? m : 'application/octet-stream';
 }
 
 interface ArchivedSerializedSession
-  extends Omit<SerializedAnalysisSession, 'workingMasks' | 'workingImage'> {
+  extends Omit<SerializedAnalysisSession, 'workingMasks' | 'workingMasksRle' | 'workingImage'> {
   /** v1 */
   workingMasksBase64?: string;
   /** v2: little-endian Int32 label mask in the binary payload. */
   workingMasksRef?: ArchiveRef;
+  /** v3: the label mask run-length encoded (little-endian Int32 `[id, count, …]`, see maskRle.ts). */
+  workingMasksRleRef?: ArchiveRef;
   workingImage: Omit<SerializedAnalysisSession['workingImage'], 'data'> & {
     /** JSON format (may be empty: sessions do not keep the working pixels). */
     dataBase64?: string;
@@ -112,17 +122,25 @@ function base64ToUint8(b64: string): Uint8Array {
 
 function deserializeSessionFromArchive(
   archived: ArchivedSerializedSession,
-  bytes?: { masks: Uint8Array; image: Uint8Array },
+  bytes?: ArchivedSessionBytes,
 ): SerializedAnalysisSession {
-  const maskBytes = bytes?.masks ?? base64ToUint8(archived.workingMasksBase64 ?? '');
-  if (maskBytes.byteLength % 4 !== 0) {
-    throw new Error('Corrupt archived workingMasks buffer length.');
+  let workingMasks: Int32Array;
+  if (bytes?.masksRle !== undefined) {
+    const rleBytes = bytes.masksRle;
+    if (rleBytes.byteLength % 8 !== 0) throw new ArchiveValidationError('Corrupt run-length mask (length not a multiple of 8 bytes).');
+    const rle = new Int32Array(rleBytes.buffer, rleBytes.byteOffset, rleBytes.byteLength / 4);
+    try {
+      workingMasks = decodeLabelRle(rle, archived.workingImage.width * archived.workingImage.height);
+    } catch (err) {
+      throw new ArchiveValidationError(`Corrupt run-length mask: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  } else {
+    const maskBytes = bytes?.masks ?? base64ToUint8(archived.workingMasksBase64 ?? '');
+    if (maskBytes.byteLength % 4 !== 0) {
+      throw new Error('Corrupt archived workingMasks buffer length.');
+    }
+    workingMasks = new Int32Array(maskBytes.buffer, maskBytes.byteOffset, maskBytes.byteLength / 4).slice();
   }
-  const workingMasks = new Int32Array(
-    maskBytes.buffer,
-    maskBytes.byteOffset,
-    maskBytes.byteLength / 4,
-  ).slice();
 
   const imgBytes = bytes?.image ?? base64ToUint8(archived.workingImage.dataBase64 ?? '');
   const workingImageData = new Uint8ClampedArray(imgBytes);
@@ -236,13 +254,16 @@ export async function exportProjectArchive(
       const { serializedSession, ...restRes } = res;
       let archivedSession: ArchivedSerializedSession | undefined;
       if (serializedSession !== undefined) {
-        const m = serializedSession.workingMasks;
+        const rle =
+          serializedSession.workingMasksRle !== undefined && serializedSession.workingMasksRle.length > 0
+            ? serializedSession.workingMasksRle
+            : encodeLabelRle(serializedSession.workingMasks);
         const img = serializedSession.workingImage.data;
         const { data: _d, ...restImg } = serializedSession.workingImage;
-        const { workingMasks: _m, workingImage: _w, ...restSession } = serializedSession;
+        const { workingMasks: _m, workingMasksRle: _r, workingImage: _w, ...restSession } = serializedSession;
         archivedSession = {
           ...restSession,
-          workingMasksRef: addPart(int32ToLittleEndianBytes(m)),
+          workingMasksRleRef: addPart(int32ToLittleEndianBytes(rle)),
           workingImage: {
             ...restImg,
             ...(img.length > 0 ? { dataRef: addPart(new Uint8Array(img.buffer, img.byteOffset, img.byteLength)) } : {}),
@@ -255,7 +276,8 @@ export async function exportProjectArchive(
 
   const header = {
     format: 'webgrainy-project',
-    version: 2,
+    // 3: label masks run-length encoded (workingMasksRleRef); 2: raw Int32 masks. Both read.
+    version: 3,
     exportedAt: new Date().toISOString(),
     payloadBytes: offset,
     site,
@@ -337,6 +359,7 @@ function collectByteRefs(arch: Partial<ProjectArchiveV1>): Array<{ offset: numbe
     if (!isObj(r) || !isObj(r['serializedSession'])) continue;
     const ss = r['serializedSession'];
     add(ss['workingMasksRef'], `results[${i}].workingMasksRef`);
+    add(ss['workingMasksRleRef'], `results[${i}].workingMasksRleRef`);
     if (isObj(ss['workingImage'])) add(ss['workingImage']['dataRef'], `results[${i}].dataRef`);
   }
   return out;
@@ -446,7 +469,7 @@ function validateRoi(r: unknown, ctx: string): void {
 function validateArchivedSession(
   ss: unknown,
   ctx: string,
-  bytes?: { masks: Uint8Array; image: Uint8Array },
+  bytes?: ArchivedSessionBytes,
 ): SerializedAnalysisSession {
   if (!isObj(ss) || ss['version'] !== 1) {
     throw new ArchiveValidationError(`${ctx}: unsupported serialized session version.`);
@@ -489,7 +512,9 @@ function validateArchivedSession(
   if (session.workingImage.data.length !== 0 && session.workingImage.data.length !== w * h * 4) {
     throw new ArchiveValidationError(`${ctx}: RGBA image length ${session.workingImage.data.length} != ${w}x${h}x4.`);
   }
-  return session;
+  // Kept run-length encoded until the site is opened: an import holds every result in memory
+  // before writing, and large (multi-scale) masks are 50-200 MB each when decoded.
+  return { ...session, workingMasks: new Int32Array(0), workingMasksRle: encodeLabelRle(session.workingMasks) };
 }
 
 /**
@@ -562,7 +587,7 @@ export async function importProjectArchive(
 
   const arch = parsed as Partial<ProjectArchiveV1>;
   const archVersion = (arch as { version?: unknown }).version;
-  if (arch.format !== 'webgrainy-project' || !((archVersion === 1 && payload === null) || (archVersion === 2 && payload !== null))) {
+  if (arch.format !== 'webgrainy-project' || !((archVersion === 1 && payload === null) || ((archVersion === 2 || archVersion === 3) && payload !== null))) {
     throw new Error(
       `Unsupported archive format or version: format=${String(arch.format)}, version=${String(arch.version)}.`,
     );
@@ -691,27 +716,33 @@ export async function importProjectArchive(
       throw new ArchiveValidationError(`${ctx}.status is invalid.`);
     }
     const { serializedSession } = ar;
-    let bytes: { masks: Uint8Array; image: Uint8Array } | undefined;
+    let bytes: ArchivedSessionBytes | undefined;
     if (payload !== null && serializedSession !== undefined) {
       const ss = serializedSession as unknown as Record<string, unknown>;
       const wi = isObj(ss['workingImage']) ? ss['workingImage'] : {};
       // Check the mask's and image's sizes against the working image before reading any bytes
       // (no two references overlap: checkNoOverlappingRefs), so a crafted file cannot make a
       // result decode a huge part.
-      const maskBlob = refSlice(ss['workingMasksRef'], `${ctx}.workingMasksRef`);
-      if (!isDim(wi['width']) || !isDim(wi['height']) || maskBlob.size !== wi['width'] * wi['height'] * 4) {
-        throw new ArchiveValidationError(`${ctx}: mask size does not match its working image.`);
+      if (!isDim(wi['width']) || !isDim(wi['height'])) {
+        throw new ArchiveValidationError(`${ctx}: working image width/height invalid.`);
       }
-      if (wi['width'] * wi['height'] > MAX_ARCHIVE_MASK_PIXELS) {
+      const nPix = wi['width'] * wi['height'];
+      if (nPix > MAX_ARCHIVE_MASK_PIXELS) {
         throw new ArchiveValidationError(`${ctx}: working image larger than ${MAX_ARCHIVE_MASK_PIXELS} pixels.`);
       }
+      const rle = ss['workingMasksRleRef'] !== undefined;
+      const maskBlob = rle ? refSlice(ss['workingMasksRleRef'], `${ctx}.workingMasksRleRef`) : refSlice(ss['workingMasksRef'], `${ctx}.workingMasksRef`);
+      // Raw: exactly 4 bytes a pixel. Run-length: whole [id, count] pairs, at most one per pixel.
+      if (rle ? maskBlob.size === 0 || maskBlob.size % 8 !== 0 || maskBlob.size > nPix * 8 : maskBlob.size !== nPix * 4) {
+        throw new ArchiveValidationError(`${ctx}: mask size does not match its working image.`);
+      }
       const imageBlob = wi['dataRef'] !== undefined ? refSlice(wi['dataRef'], `${ctx}.dataRef`) : null;
-      if (imageBlob !== null && imageBlob.size !== 0 && imageBlob.size !== wi['width'] * wi['height'] * 4) {
+      if (imageBlob !== null && imageBlob.size !== 0 && imageBlob.size !== nPix * 4) {
         throw new ArchiveValidationError(`${ctx}: RGBA image size does not match its working image.`);
       }
-      const masks = new Uint8Array(await maskBlob.arrayBuffer());
+      const maskBytes = littleEndianBytesToInt32Bytes(new Uint8Array(await maskBlob.arrayBuffer()));
       bytes = {
-        masks: littleEndianBytesToInt32Bytes(masks),
+        ...(rle ? { masksRle: maskBytes } : { masks: maskBytes }),
         image: imageBlob !== null ? new Uint8Array(await imageBlob.arrayBuffer()) : new Uint8Array(0),
       };
     }

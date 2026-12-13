@@ -1,5 +1,6 @@
 /** Left panel: getting-started guide, site, photo list and analysis settings. */
 import { analysisWorkingScale } from '../../modules/siteBatch.js';
+import { MULTI_SCALE_MAX_SIDE_CHOICES, SAFE_MULTI_SCALE_SIDE } from '../../modules/multiScaleFusion.js';
 import { logicalCores, wasmThreadsFor } from '../../modules/onnxInference.js';
 import { backupStatus, readBackupRecords } from '../backup.js';
 import { RETENTION_CHOICES, siteExpiry, siteLastUsed, siteRetention } from '../../modules/retention.js';
@@ -26,8 +27,23 @@ export function workingScaleFactorFor(
   scaleMode: ScaleMode,
   fineGrainUpscale?: number,
   multiScale?: MultiScaleMode,
+  multiScaleMaxSide?: number,
 ): number {
-  return analysisWorkingScale(width, height, scaleMode, fineGrainUpscale, multiScale);
+  return analysisWorkingScale(width, height, scaleMode, fineGrainUpscale, multiScale, multiScaleMaxSide);
+}
+
+/**
+ * Warning shown while "Max pass size" is above SAFE_MULTI_SCALE_SIDE. Peak memory measured at
+ * roughly 57–66 bytes per pixel of the finest pass (0.8 GB at 4096 × 3072, 1.8 GB at 6144 × 4608,
+ * 2.9 GB at 8192 × 6144); a 4:3 photo filling the cap is quoted.
+ */
+export function largePassWarning(side: number): string {
+  const gb = (s: number): string => ((s * Math.round((s * 3) / 4) * 60) / 1e9).toFixed(1);
+  return (
+    `Passes up to ${side} px a side can need about ${gb(side)} GB of memory for a 4:3 photo (about ${gb(SAFE_MULTI_SCALE_SIDE)} GB at ${SAFE_MULTI_SCALE_SIDE} px), ` +
+    'take several times longer and store larger results. Phones and tablets may run out of memory and reload the page: use a desktop browser. ' +
+    `Only photos whose finest pass would be over ${SAFE_MULTI_SCALE_SIDE} px are affected.`
+  );
 }
 
 export interface StorageInfo {
@@ -240,20 +256,38 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
             <select class="select" data-param="multiScale">
               <option value="off" ${p.multiScale === 'off' ? 'selected' : ''}>Off (single scale)</option>
               <optgroup label="Upscaled (fine gravel)">
-                <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤4096px)</option>
-                <option value="1x-2x-4x" ${p.multiScale === '1x-2x-4x' ? 'selected' : ''}>1× + 2× + 4× (≤4096px)</option>
+                <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤${p.multiScaleMaxSide}px)</option>
+                <option value="1x-2x-4x" ${p.multiScale === '1x-2x-4x' ? 'selected' : ''}>1× + 2× + 4× (≤${p.multiScaleMaxSide}px)</option>
               </optgroup>
               <optgroup label="Downscaled (high-res, large cobbles)">
                 <option value="0.5x-1x" ${p.multiScale === '0.5x-1x' ? 'selected' : ''}>0.5× + 1×</option>
                 <option value="0.25x-0.5x-1x" ${p.multiScale === '0.25x-0.5x-1x' ? 'selected' : ''}>0.25× + 0.5× + 1×</option>
               </optgroup>
               <optgroup label="Mixed (poorly sorted beds)">
-                <option value="0.5x-1x-2x" ${p.multiScale === '0.5x-1x-2x' ? 'selected' : ''}>0.5× + 1× + 2× (≤4096px)</option>
-                <option value="0.5x-1x-2x-4x" ${p.multiScale === '0.5x-1x-2x-4x' ? 'selected' : ''}>0.5× + 1× + 2× + 4× (≤4096px)</option>
+                <option value="0.5x-1x-2x" ${p.multiScale === '0.5x-1x-2x' ? 'selected' : ''}>0.5× + 1× + 2× (≤${p.multiScaleMaxSide}px)</option>
+                <option value="0.5x-1x-2x-4x" ${p.multiScale === '0.5x-1x-2x-4x' ? 'selected' : ''}>0.5× + 1× + 2× + 4× (≤${p.multiScaleMaxSide}px)</option>
               </optgroup>
             </select>
           </label>
+          ${
+            p.multiScale === 'off'
+              ? ''
+              : `<label class="field-label">
+            <span class="label-row">Max pass size ${helpButton('multiScaleMaxSide')}</span>
+            <select class="select" data-param="multiScaleMaxSide">
+              ${MULTI_SCALE_MAX_SIDE_CHOICES.map(
+                (side) =>
+                  `<option value="${side}" ${p.multiScaleMaxSide === side ? 'selected' : ''}>≤${side}px${side === SAFE_MULTI_SCALE_SIDE ? ' (default)' : ' (large)'}</option>`,
+              ).join('')}
+            </select>
+          </label>`
+          }
         </div>
+        ${
+          p.multiScale !== 'off' && p.multiScaleMaxSide > SAFE_MULTI_SCALE_SIDE
+            ? `<div class="warning-banner" data-max-pass-warning>${esc(largePassWarning(p.multiScaleMaxSide))}</div>`
+            : ''
+        }
         <label class="checkbox-label" style="margin-top:8px;">
           <input type="checkbox" data-param="excludeBorder" ${p.excludeBorder ? 'checked' : ''} /> Exclude border grains ${helpButton('excludeBorder')}
         </label>
@@ -279,7 +313,7 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
             const activePhoto = getActivePhoto(state);
             const cal = activePhoto?.calibration;
             if (!activePhoto || !cal || !Number.isFinite(cal.mmPerPx) || cal.mmPerPx <= 0) return '';
-            const wScale = workingScaleFactorFor(activePhoto.width, activePhoto.height, p.scaleMode, activePhoto.analysisConfig?.fineGrainUpscale, p.multiScale);
+            const wScale = workingScaleFactorFor(activePhoto.width, activePhoto.height, p.scaleMode, activePhoto.analysisConfig?.fineGrainUpscale, p.multiScale, p.multiScaleMaxSide);
             const mmPerWorkPx = cal.mmPerPx / wScale;
             const minSizeMm2 = p.minSize * mmPerWorkPx * mmPerWorkPx;
             const eqDiamMm = 2 * Math.sqrt(minSizeMm2 / Math.PI);

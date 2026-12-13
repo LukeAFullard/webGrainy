@@ -556,6 +556,7 @@ describe('multiScaleFusion', () => {
       const prov = session.getProvenance()!;
       expect(prov.multiScale).toBe('0.5x-1x-2x-4x');
       expect(prov.multiScaleScales).toEqual([0.5, 1, 2, 3]);
+      expect(prov.multiScaleMaxSide).toBe(3072);
       expect(session.workingImage.width).toBe(3072);
       // Border margin: configured 2 px at 1x, so 6 px on the 3x finest grid.
       expect(session.getBorderMargin()).toBe(6);
