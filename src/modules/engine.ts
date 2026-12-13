@@ -462,7 +462,9 @@ export class ImageGrainsEngine {
         message:
           `Multi-scale (${multiScaleMode}) needs at least two resolutions, but this photo allows only one ` +
           `(${plannedLevels[0]?.width ?? 0}×${plannedLevels[0]?.height ?? 0} px working image): it was analysed at a single scale. ` +
-          'Downscaled passes need a working image of at least 1024 px a side; try Scale mode "1.0x Full" or an upscaled multi-scale mode.',
+          (multiScaleMode.startsWith('0.')
+            ? 'Downscaled passes need a working image of at least 1024 px a side: try Scale mode "1.0x Full" or an upscaled multi-scale mode.'
+            : 'Try a lower Scale mode or Off.'),
       });
     }
 
