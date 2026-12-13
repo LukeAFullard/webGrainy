@@ -37,6 +37,7 @@ export const MULTI_SCALE_MODES: readonly Exclude<MultiScaleMode, 'off'>[] = [
   '0.5x-1x',
   '0.25x-0.5x-1x',
   '0.5x-1x-2x',
+  '0.5x-1x-2x-4x',
 ];
 
 /** Default side-length caps for each multi-scale mode. */
@@ -46,6 +47,7 @@ export const DEFAULT_MULTI_SCALE_MAX_SIDE: Readonly<Record<Exclude<MultiScaleMod
   '0.5x-1x': 4096,
   '0.25x-0.5x-1x': 4096,
   '0.5x-1x-2x': 4096,
+  '0.5x-1x-2x-4x': 4096,
 };
 
 /**
@@ -60,6 +62,7 @@ const MULTI_SCALE_LADDERS: Readonly<
   '0.5x-1x': { coarse: [0.5], fine: [], autoCoarse: false },
   '0.25x-0.5x-1x': { coarse: [0.25, 0.5], fine: [], autoCoarse: false },
   '0.5x-1x-2x': { coarse: [0.5], fine: [2], autoCoarse: false },
+  '0.5x-1x-2x-4x': { coarse: [0.5], fine: [2, 4], autoCoarse: false },
 };
 
 /**
@@ -150,7 +153,7 @@ function formatScaleLabel(mult: number): string {
  * Plans the coarse-to-fine resolution ladder for a photo.
  *
  * - Always includes the base working image (`1×`) determined by `scaleMode`.
- * - Downscaled modes (`'0.5x-1x'`, `'0.25x-0.5x-1x'`) and the mixed mode (`'0.5x-1x-2x'`) add
+ * - Downscaled modes (`'0.5x-1x'`, `'0.25x-0.5x-1x'`) and the mixed modes (`'0.5x-1x-2x'`, `'0.5x-1x-2x-4x'`) add
  *   exactly the coarser passes they name, each resampled from the full decoded photo, leaving
  *   out any pass whose longest side would be under `MIN_COARSE_PASS_SIDE`.
  * - Upscaled modes (`'1x-2x'`, `'1x-2x-4x'`) add no coarse pass on ordinary photos, but when

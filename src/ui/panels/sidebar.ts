@@ -249,6 +249,7 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
               </optgroup>
               <optgroup label="Mixed (poorly sorted beds)">
                 <option value="0.5x-1x-2x" ${p.multiScale === '0.5x-1x-2x' ? 'selected' : ''}>0.5× + 1× + 2× (≤4096px)</option>
+                <option value="0.5x-1x-2x-4x" ${p.multiScale === '0.5x-1x-2x-4x' ? 'selected' : ''}>0.5× + 1× + 2× + 4× (≤4096px)</option>
               </optgroup>
             </select>
           </label>
