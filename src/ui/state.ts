@@ -42,7 +42,7 @@ export type EditorToolMode =
 
 export type DashboardTab = 'psd' | 'adequacy' | 'shape' | 'fabric';
 export type WorkflowStepId = 'calibrate' | 'exclude' | 'segment' | 'edit' | 'export';
-export type ModalKind = 'models' | 'export' | 'download-results' | 'about' | 'help' | 'shortcuts' | null;
+export type ModalKind = 'models' | 'export' | 'download-results' | 'delete-sites' | 'about' | 'help' | 'shortcuts' | null;
 export type SwStatus = 'unsupported' | 'registering' | 'ready' | 'error';
 
 export interface OverlaySettings {
@@ -190,6 +190,10 @@ export interface AppState {
   } | null;
 
   activeModal: ModalKind;
+  /** Sites ticked in the Delete sites dialog. */
+  deleteSiteIds: ReadonlySet<string>;
+  /** True while the Delete sites dialog is deleting. */
+  deletingSites: boolean;
   /** Topic shown first in the help dialog (null = full settings list). */
   helpTopic: HelpKey | null;
   /** Whether the full-page product overview / landing page is currently shown. */
@@ -290,6 +294,8 @@ export function createInitialState(): AppState {
     batchProgress: null,
 
     activeModal: null,
+    deleteSiteIds: new Set(),
+    deletingSites: false,
     helpTopic: null,
     showLanding: false,
     landingStep: 'calibrate',

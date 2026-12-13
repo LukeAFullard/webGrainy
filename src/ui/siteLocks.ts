@@ -12,19 +12,36 @@ const locks = (): LockManagerLike | null =>
 
 const lockName = (siteId: string): string => `webgrainy-site-${siteId}`;
 
-let held: { siteId: string; release: () => void } | null = null;
+let held: { siteId: string; release: () => void; done: Promise<void> } | null = null;
+/** Settles once the lock this tab last let go of is really released. */
+let lastReleased: Promise<void> = Promise.resolve();
 
 /** Holds the shared lock of the site shown in this tab (releasing the previous one). */
 export function holdSiteLock(siteId: string | null): void {
   if (held?.siteId === siteId) return;
-  held?.release();
+  if (held) {
+    held.release();
+    lastReleased = held.done;
+  }
   held = null;
   const lm = locks();
   if (!lm || siteId === null) return;
   let release!: () => void;
   const until = new Promise<void>((r) => (release = r));
-  held = { siteId, release };
-  void lm.request(lockName(siteId), { mode: 'shared' }, () => until).catch(() => undefined);
+  const done = lm.request(lockName(siteId), { mode: 'shared' }, () => until).then(
+    () => undefined,
+    () => undefined,
+  );
+  held = { siteId, release, done };
+}
+
+/**
+ * Resolves when the site this tab showed before its current one is no longer locked by this
+ * tab (the Web Locks API releases a lock asynchronously). Wait for it before removing a site
+ * this tab has just switched away from.
+ */
+export function previousSiteLockReleased(): Promise<void> {
+  return lastReleased;
 }
 
 /**

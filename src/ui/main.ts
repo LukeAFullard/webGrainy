@@ -64,6 +64,7 @@ import {
   triggerBlobDownload,
   renderAboutModalHtml,
   renderExportModalHtml,
+  renderDeleteSitesModalHtml,
   renderDownloadResultsModalHtml,
   renderModelsModalHtml,
 } from './modals.js';
@@ -698,6 +699,8 @@ function renderModals(state: AppState): void {
     appDialogEl.innerHTML = renderExportModalHtml(state);
   } else if (state.activeModal === 'download-results') {
     appDialogEl.innerHTML = renderDownloadResultsModalHtml(state);
+  } else if (state.activeModal === 'delete-sites') {
+    appDialogEl.innerHTML = renderDeleteSitesModalHtml(state);
   } else if (state.activeModal === 'about') {
     appDialogEl.innerHTML = renderAboutModalHtml();
   } else if (state.activeModal === 'help') {
@@ -861,6 +864,13 @@ function renderAll(state: AppState): void {
     prev.helpTopic !== state.helpTopic ||
     (state.activeModal === 'models' &&
       (prev.modelDownloads !== state.modelDownloads || prev.capabilities !== state.capabilities)) ||
+    (state.activeModal === 'delete-sites' &&
+      (prev.deleteSiteIds !== state.deleteSiteIds ||
+        prev.deletingSites !== state.deletingSites ||
+        prev.sites !== state.sites ||
+        prev.activeSiteId !== state.activeSiteId ||
+        prev.batchRunning !== state.batchRunning ||
+        prev.enhancing !== state.enhancing)) ||
     (state.activeModal === 'download-results' &&
       (prev.downloadIncludeProject !== state.downloadIncludeProject || prev.exportCountedOnly !== state.exportCountedOnly || prev.downloadingResults !== state.downloadingResults)) ||
     (state.activeModal === 'export' &&

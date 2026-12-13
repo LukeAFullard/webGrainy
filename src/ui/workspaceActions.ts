@@ -8,7 +8,7 @@ import type { CalibrationResult, Point2D, StorageQuotaInfo } from '../types/inde
 import type { RoiExclusionConfig } from '../modules/roiAndRectify.js';
 import { siteRetention } from '../modules/retention.js';
 import { backupStatus, forgetSite, formatAgo, markSiteUsed, readBackupRecords } from './backup.js';
-import { holdSiteLock, ifSiteNotOpen } from './siteLocks.js';
+import { holdSiteLock, ifSiteNotOpen, previousSiteLockReleased } from './siteLocks.js';
 import { readRetentionSince } from './prefs.js';
 import { AnalysisSession } from '../modules/analysisSession.js';
 import type { ImageGrainsEngine } from '../modules/engine.js';
@@ -336,6 +336,81 @@ export function createWorkspaceActions(deps: WorkspaceDeps) {
     }
     deps.onStorageChanged();
     return removed;
+  }
+
+  /**
+   * Deletes sites (their photos, results and edits) from this browser at the user's request.
+   * The open site can be deleted too: this tab first opens another site (or a new empty one if
+   * none would be left). A site open in another tab is never deleted. Nothing is deleted while
+   * photos are being analysed or enhanced. Returns the deleted site ids and those left in place.
+   */
+  async function deleteSites(siteIds: readonly string[]): Promise<{ deleted: string[]; kept: string[] }> {
+    const st = store.getState();
+    if (st.batchRunning || enhancing) {
+      store.setState({ statusMessage: 'Sites cannot be deleted while photos are being analysed or enhanced.' });
+      return { deleted: [], kept: [...siteIds] };
+    }
+    const ids = new Set(siteIds);
+    const targets = st.sites.filter((s) => ids.has(s.siteId));
+    if (targets.length === 0) return { deleted: [], kept: [] };
+
+    if (st.activeSiteId !== null && ids.has(st.activeSiteId)) {
+      // Leave the open site first: open the next remaining site, or a new empty one.
+      let next = st.sites.find((s) => !ids.has(s.siteId));
+      if (!next) {
+        // Name it like the first site at start-up, avoiding names of sites that stay.
+        const taken = new Set(st.sites.filter((s) => !ids.has(s.siteId)).map((s) => s.name));
+        let k = 1;
+        while (taken.has(`Field Site ${k}`)) k++;
+        next = {
+          siteId: deps.makeId('site'),
+          name: `Field Site ${k}`,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          options: st.siteOptions,
+          photoOrder: [],
+        };
+        await storage.saveSite(next);
+        store.setState({ sites: await storage.listSites() });
+      }
+      await loadSiteData(next.siteId);
+      await previousSiteLockReleased();
+    }
+
+    const deleted: string[] = [];
+    const kept: string[] = [];
+    for (const site of targets) {
+      let ran = false;
+      try {
+        ran = await (deps.ifSiteNotOpen ?? ifSiteNotOpen)(site.siteId, store.getState().activeSiteId, () => storage.deleteSite(site.siteId));
+      } catch (err) {
+        console.error('Could not delete site', site.siteId, err);
+      }
+      if (ran) {
+        deleted.push(site.siteId);
+        forgetSite(site.siteId);
+        storedSiteInputsCache.delete(site.siteId);
+      } else {
+        kept.push(site.siteId);
+      }
+    }
+
+    const after = store.getState();
+    const gone = new Set(deleted);
+    const names = (list: string[]): string => targets.filter((s) => list.includes(s.siteId)).map((s) => `"${s.name}"`).join(', ');
+    const message =
+      (deleted.length > 0 ? `Deleted ${deleted.length === 1 ? `site ${names(deleted)}` : `${deleted.length} sites`} from this browser.` : '') +
+      (kept.length > 0 ? `${deleted.length > 0 ? ' ' : ''}Not deleted (open in another tab, or storage refused): ${names(kept)}.` : '');
+    store.setState({
+      sites: await storage.listSites(),
+      retentionHeld: after.retentionHeld.filter((id) => !gone.has(id)),
+      compareSiteIds: after.compareSiteIds === null ? null : after.compareSiteIds.filter((id) => !gone.has(id)),
+      statusMessage: message,
+    });
+    if (deleted.length > 0) deps.notifyRecords?.(deleted, []);
+    deps.onStorageChanged();
+    if (store.getState().dashboardScope === 'compare') void refreshComparison();
+    return { deleted, kept };
   }
 
   async function loadSiteData(siteId: string): Promise<void> {
@@ -1361,6 +1436,7 @@ export function createWorkspaceActions(deps: WorkspaceDeps) {
     purgeExpiredSites,
     removeHeldSite,
     removeSites,
+    deleteSites,
     reportSaveFailure,
     updateActiveRoi,
     createDefaultOrLoadSites,
