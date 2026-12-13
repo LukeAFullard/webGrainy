@@ -83,7 +83,9 @@ export const dialogActions: Record<string, ActionHandler> = {
     void ctx.actions
       .deleteSites(chosen.map((s) => s.siteId))
       .then(({ kept }) => {
-        ctx.store.setState({ deletingSites: false, deleteSiteIds: new Set(kept), ...(kept.length === 0 ? { activeModal: null } : {}) });
+        // Close the dialog when everything went, unless the user already left it (e.g. for Help).
+        const stillOpen = ctx.store.getState().activeModal === 'delete-sites';
+        ctx.store.setState({ deletingSites: false, deleteSiteIds: new Set(kept), ...(kept.length === 0 && stillOpen ? { activeModal: null } : {}) });
       })
       .catch((err: unknown) => {
         ctx.store.setState({ deletingSites: false, statusMessage: `Could not delete: ${err instanceof Error ? err.message : String(err)}` });

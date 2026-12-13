@@ -564,6 +564,18 @@ describe('Delete sites dialog', () => {
     expect([...store.getState().deleteSiteIds]).toEqual(['s3']);
   });
 
+  it('does not close another dialog the user opened while deleting', async () => {
+    const { ctx, store, deleteSites } = dialogSetup();
+    let finish!: (v: { deleted: string[]; kept: string[] }) => void;
+    deleteSites.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    store.setState({ activeModal: 'delete-sites', deleteSiteIds: new Set(['s2']) });
+    click(el({ 'data-action': 'delete-sites-confirm' }), ctx);
+    store.setState({ activeModal: 'help' });
+    finish({ deleted: ['s2'], kept: [] });
+    await vi.waitFor(() => expect(store.getState().deletingSites).toBe(false));
+    expect(store.getState().activeModal).toBe('help');
+  });
+
   it('warns when every site is ticked, and does nothing during an analysis', () => {
     const { ctx, store, deleteSites, confirm } = dialogSetup();
     store.setState({ deleteSiteIds: new Set(['s1', 's2', 's3']) });
