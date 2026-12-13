@@ -65,6 +65,7 @@ export function buildSiteExportMetadata(
               scaleMode: prov.scaleMode ?? null,
               multiScale: prov.multiScale ?? null,
               ...(prov.multiScaleScales !== undefined ? { multiScaleScales: prov.multiScaleScales } : {}),
+              ...(prov.multiScaleMaxSide !== undefined ? { multiScaleMaxSide: prov.multiScaleMaxSide } : {}),
               fineGrainUpscale: prov.fineGrainUpscale ?? null,
               applyClahe: prov.applyClahe ?? null,
               claheClipLimit: prov.claheClipLimit ?? null,

@@ -28,6 +28,7 @@ import {
   buildScaleWorkingImage,
   fuseMultiScaleMasks,
   levelBorderMarginPx,
+  multiScaleSideCap,
   planMultiScaleLevels,
   type MultiScaleLevelResult,
 } from './multiScaleFusion.js';
@@ -439,6 +440,7 @@ export class ImageGrainsEngine {
     let tileSkipping: TileSkipRecord | undefined;
     let multiScaleUsed: Exclude<MultiScaleMode, 'off'> | undefined;
     let multiScaleScales: number[] | undefined;
+    let multiScaleMaxSide: number | undefined;
 
     const plannedLevels =
       multiScaleMode !== 'off'
@@ -464,13 +466,14 @@ export class ImageGrainsEngine {
           `(${plannedLevels[0]?.width ?? 0}×${plannedLevels[0]?.height ?? 0} px working image): it was analysed at a single scale. ` +
           (multiScaleMode.startsWith('0.')
             ? 'Downscaled passes need a working image of at least 1024 px a side: try Scale mode "1.0x Full" or an upscaled multi-scale mode.'
-            : 'Try a lower Scale mode or Off.'),
+            : 'Try a lower Scale mode, a larger Max pass size, or Off.'),
       });
     }
 
     if (plannedLevels !== null && plannedLevels.length >= 2) {
       multiScaleUsed = multiScaleMode as Exclude<MultiScaleMode, 'off'>;
       multiScaleScales = plannedLevels.map((l) => l.effectiveScaleFactor);
+      multiScaleMaxSide = multiScaleSideCap(multiScaleUsed, config?.multiScaleMaxSide);
       const levelResults: MultiScaleLevelResult[] = [];
       let coarsestRoiTiling: { tiling: TileSkipRecord; width: number; height: number } | undefined;
       let finestWorkingImage: WorkingImageResult | undefined;
@@ -676,6 +679,7 @@ export class ImageGrainsEngine {
         scaleMode: config?.scaleMode ?? 'auto',
         ...(multiScaleUsed !== undefined ? { multiScale: multiScaleUsed } : {}),
         ...(multiScaleScales !== undefined ? { multiScaleScales } : {}),
+        ...(multiScaleMaxSide !== undefined ? { multiScaleMaxSide } : {}),
         ...(fineGrainUpscale !== undefined ? { fineGrainUpscale } : {}),
         ...(decodedSmaller ? { decodedSize: { width: rawImg.width, height: rawImg.height } } : {}),
         effectiveScaleFactor: workingImage.effectiveScaleFactor,

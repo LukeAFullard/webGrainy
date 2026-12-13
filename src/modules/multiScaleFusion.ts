@@ -27,8 +27,18 @@ import {
 } from './imagePreprocess.js';
 import { computeGrainMorphometrics, DEFAULT_POSTPROCESS_OPTIONS } from './postprocessCore.js';
 
-/** Hard upper cap on working-image side length (px) to stay within browser memory limits. */
-export const MAX_MULTI_SCALE_SIDE = 4096;
+/**
+ * Hard upper cap on a multi-scale pass's side length (px). 8192² = 67 MP is also the largest
+ * mask a project archive accepts (projectArchive MAX_ARCHIVE_MASK_PIXELS). Measured peak memory
+ * is about 57 bytes per pixel of the finest pass: ~0.8 GB at 4096 × 3072, ~2.9 GB at 8192 × 6144.
+ */
+export const MAX_MULTI_SCALE_SIDE = 8192;
+
+/** The usual cap on a pass's side (px): safe on phones and tablets and the default. */
+export const SAFE_MULTI_SCALE_SIDE = 4096;
+
+/** Pass-size caps the app offers ("Max pass size"); above SAFE_MULTI_SCALE_SIDE it warns. */
+export const MULTI_SCALE_MAX_SIDE_CHOICES: readonly number[] = [4096, 6144, 8192];
 
 /** Every multi-scale mode other than 'off', in the order the app offers them. */
 export const MULTI_SCALE_MODES: readonly Exclude<MultiScaleMode, 'off'>[] = [
@@ -70,6 +80,18 @@ const MULTI_SCALE_LADDERS: Readonly<
  * two model tiles and adds nothing, so it is left out.
  */
 export const MIN_COARSE_PASS_SIDE = 512;
+
+/**
+ * The pass-size cap (px) a multi-scale run uses: `override` (the "Max pass size" setting) if it
+ * is a positive number, else the mode's default; never above MAX_MULTI_SCALE_SIDE. (A base
+ * working image larger than the cap is still analysed at its own size; only finer passes are
+ * held to the cap.)
+ */
+export function multiScaleSideCap(mode: Exclude<MultiScaleMode, 'off'>, override?: number): number {
+  const requested =
+    override !== undefined && Number.isFinite(override) && override > 0 ? Math.round(override) : DEFAULT_MULTI_SCALE_MAX_SIDE[mode];
+  return Math.min(MAX_MULTI_SCALE_SIDE, requested);
+}
 
 /** True if `value` is a multi-scale mode name (including 'off'). */
 export function isMultiScaleMode(value: unknown): value is MultiScaleMode {
@@ -193,12 +215,7 @@ export function planMultiScaleLevels(
   }
 
   const ladder = MULTI_SCALE_LADDERS[mode];
-  const defaultCap = DEFAULT_MULTI_SCALE_MAX_SIDE[mode];
-  const requestedCap =
-    maxSideOverride !== undefined && Number.isFinite(maxSideOverride) && maxSideOverride > 0
-      ? Math.round(maxSideOverride)
-      : defaultCap;
-  const maxSide = Math.min(MAX_MULTI_SCALE_SIDE, Math.max(baseMax, requestedCap));
+  const maxSide = Math.min(MAX_MULTI_SCALE_SIDE, Math.max(baseMax, multiScaleSideCap(mode, maxSideOverride)));
 
   // Coarser passes, coarsest first.
   const coarseMultipliers: number[] = [...ladder.coarse];

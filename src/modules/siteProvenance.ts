@@ -3,7 +3,18 @@
  * from the app's current settings, which may have changed since). Used for the within-site
  * consistency warning, the site comparison's like-for-like check and the printable report.
  */
+import type { AnalysisProvenance } from '../types/index.js';
+import { SAFE_MULTI_SCALE_SIDE } from './multiScaleFusion.js';
 import { photoProcessingHistory, type SiteAnalysisOptions, type SiteAnalysisReport, type SitePhotoInput } from './siteTypes.js';
+
+/**
+ * A photo's multi-scale setting with its pass-size cap, e.g. "0.5x-1x-2x (max pass 6144 px)", or
+ * "off". Analyses from before the cap could be changed always used SAFE_MULTI_SCALE_SIDE.
+ */
+export function multiScaleSettingLabel(prov: AnalysisProvenance | undefined | null): string {
+  if (prov?.multiScale === undefined) return 'off';
+  return `${prov.multiScale} (max pass ${prov.multiScaleMaxSide ?? SAFE_MULTI_SCALE_SIDE} px)`;
+}
 
 /**
  * The analysis settings that change results, per setting: its value, or the distinct values
@@ -22,7 +33,7 @@ export function analysisSettingsOf(inputs: readonly SitePhotoInput[]): Record<st
     add('model weights', prov?.modelId ?? 'unknown');
     add('inference pipeline', prov?.inferencePipeline ?? 'unknown');
     add('image scale', prov?.scaleMode ?? 'unknown');
-    add('multi-scale', prov?.multiScale ?? 'off');
+    add('multi-scale', multiScaleSettingLabel(prov));
     add('CLAHE', prov?.applyClahe ? `on (clip ${prov.claheClipLimit ?? 2})` : 'off');
     add('fine-grain enlargement', prov?.fineGrainUpscale ?? 'off');
     add('post-processing', prov?.postProcess ?? 'unknown');
@@ -95,7 +106,7 @@ export function siteReportProvenance(
     ['Grains touching the photo edge', distinct(used.map((i) => (i.session.getExcludeBorder() ? 'left out' : 'counted')))],
     ['Image scale', distinct(used.map((i) => i.session.getProvenance()?.scaleMode ?? 'unknown'))],
     ...(used.some((i) => i.session.getProvenance()?.multiScale !== undefined)
-      ? ([['Multi-scale', distinct(used.map((i) => i.session.getProvenance()?.multiScale ?? 'off'))]] as Array<[string, string]>)
+      ? ([['Multi-scale', distinct(used.map((i) => multiScaleSettingLabel(i.session.getProvenance())))]] as Array<[string, string]>)
       : []),
   ];
   const limits = report.perPhoto
