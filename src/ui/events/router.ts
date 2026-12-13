@@ -5,7 +5,7 @@
  */
 import type { ActionHandler, ControlLike, ElementLike, EventContext } from './context.js';
 import { dashboardActions, handleDashboardChange, handleDashboardClick } from './dashboard.js';
-import { dialogActions, handleDialogClick, handleExportClick } from './dialogs.js';
+import { dialogActions, handleDialogChange, handleDialogClick, handleExportClick } from './dialogs.js';
 import { handleSidebarChange, handleSidebarClick, sidebarActions } from './sidebar.js';
 import { handleToolbarChange, handleToolbarClick, toolbarActions } from './toolbar.js';
 
@@ -35,6 +35,7 @@ export function routeChange(target: ControlLike, ctx: EventContext): void {
     handleSidebarChange(target, ctx);
     return;
   }
+  if (handleDialogChange(target, ctx)) return;
   // Same order as before the split: calibration preset, photo list, Display menu, settings, compare, site options.
   if (handleToolbarChange(target, ctx)) return;
   if (handleSidebarChange(target, ctx)) return;

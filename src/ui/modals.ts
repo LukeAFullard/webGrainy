@@ -10,6 +10,8 @@ import { siteGeoPackagePlan } from '../modules/siteGeoPackage.js';
 import { canWarpToWebMercator } from '../modules/webMercatorWarp.js';
 import { decodePhotoRgba } from './imageCanvas.js';
 import type { AppState } from './state.js';
+import { backupStatus, readBackupRecords, type SiteBackupInfo } from './backup.js';
+import { groupSitesByPlace } from '../modules/sitePlaces.js';
 
 export const FULL_SCIENTIFIC_CITATIONS: ReadonlyArray<{ title: string; citation: string }> = [
   {
@@ -501,6 +503,81 @@ export function renderDownloadResultsModalHtml(state: AppState): string {
         }</div>
         <div class="row" style="margin-top:10px;justify-content:flex-end;gap:6px;">
           <button type="button" class="btn btn-sm btn-primary" data-action="download-results" ${analysed === 0 || state.downloadingResults ? 'disabled' : 'autofocus'}>${state.downloadingResults ? 'Preparing…' : 'Download .zip'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * "Delete sites" dialog: tick sites (grouped by place, with photo counts and whether their
+ * results were downloaded) and delete them from this browser.
+ */
+export function renderDeleteSitesModalHtml(
+  state: AppState,
+  records: Record<string, SiteBackupInfo | undefined> = readBackupRecords(),
+  now = Date.now(),
+): string {
+  const chosen = state.sites.filter((s) => state.deleteSiteIds.has(s.siteId));
+  const unsaved = chosen.filter((s) => backupStatus(records[s.siteId], s.photoOrder.length > 0, now).needsBackup);
+  const photos = chosen.reduce((n, s) => n + s.photoOrder.length, 0);
+  const busy = state.batchRunning || state.enhancing || state.deletingSites;
+  const groups = groupSitesByPlace(state.sites);
+  const anyPlace = groups.some((g) => g.place !== null);
+  const byId = new Map(state.sites.map((s) => [s.siteId, s]));
+  const row = (siteId: string, label: string): string => {
+    const site = byId.get(siteId);
+    if (!site) return '';
+    const n = site.photoOrder.length;
+    const status = backupStatus(records[siteId], n > 0, now);
+    const note =
+      n === 0
+        ? 'no photos'
+        : status.needsBackup
+          ? `<span style="color:var(--warning);">${status.backedUpAt === null ? 'results never downloaded' : 'changed since the last download'}</span>`
+          : `results downloaded ${esc(status.ago)}`;
+    return `<label class="checkbox-label" style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
+      <span><input type="checkbox" data-delete-site-id="${esc(siteId)}" ${state.deleteSiteIds.has(siteId) ? 'checked' : ''} ${busy ? 'disabled' : ''} />
+      ${esc(label)}${siteId === state.activeSiteId ? ' <em>(open)</em>' : ''}</span>
+      <span class="field-hint">${n === 0 ? note : `${n} photo${n === 1 ? '' : 's'} · ${note}`}</span>
+    </label>`;
+  };
+  const list = groups
+    .map((g) => {
+      const rows = g.surveys.map((sv) => row(sv.siteId, g.place !== null && sv.date ? `${sv.date} · ${sv.name}` : sv.name)).join('');
+      if (!anyPlace) return rows;
+      const ids = g.surveys.map((sv) => sv.siteId);
+      return `<fieldset class="delete-sites-group" style="border:0;padding:0;margin:8px 0 0;">
+        <legend class="row" style="gap:6px;"><strong>${esc(g.place ?? 'Other sites')}</strong>
+          <button type="button" class="btn btn-xs" data-action="delete-sites-select" data-select="${esc(ids.join(' '))}" ${busy ? 'disabled' : ''}>Tick all ${ids.length}</button></legend>
+        ${rows}
+      </fieldset>`;
+    })
+    .join('');
+  const n = chosen.length;
+  return `
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="dialog-title" class="modal-title">Delete sites</h2>
+        <button type="button" class="btn btn-sm" data-action="close-modal">Close</button>
+      </div>
+      <div class="modal-body" tabindex="0">
+        <p>Removes the ticked sites from this browser: their photos, scales, regions, outline edits and results. Files you downloaded are not affected. This cannot be undone. To keep a site, open it and use <em>Download results…</em> with the project file first.</p>
+        <div class="row" style="gap:6px;margin:6px 0;">
+          <button type="button" class="btn btn-xs" data-action="delete-sites-select" data-select="all" ${busy ? 'disabled' : ''}>Tick all</button>
+          <button type="button" class="btn btn-xs" data-action="delete-sites-select" data-select="none" ${busy ? 'disabled' : ''}>Tick none</button>
+        </div>
+        ${list}
+        ${
+          unsaved.length > 0
+            ? `<div class="warning-banner" role="note" style="margin-top:8px;">${unsaved.length === 1 ? `"${esc(unsaved[0]!.name)}" has` : `${unsaved.length} of the ticked sites have`} results that were never downloaded (or changed since): they will be lost.</div>`
+            : ''
+        }
+        ${state.batchRunning || state.enhancing ? '<p class="field-hint">Wait for the analysis (or enhancement) to finish, or cancel it, before deleting sites.</p>' : ''}
+        <div class="row" style="margin-top:10px;justify-content:flex-end;gap:6px;">
+          <button type="button" class="btn btn-sm btn-danger" data-action="delete-sites-confirm" ${n === 0 || busy ? 'disabled' : ''}>${
+            state.deletingSites ? 'Deleting…' : n === 0 ? 'Delete' : `Delete ${n} site${n === 1 ? '' : 's'} (${photos} photo${photos === 1 ? '' : 's'})`
+          }</button>
         </div>
       </div>
     </div>

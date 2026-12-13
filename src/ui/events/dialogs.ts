@@ -51,6 +51,44 @@ export const dialogActions: Record<string, ActionHandler> = {
       .then(() => ctx.actions.refreshCapabilities())
       .catch((err: unknown) => ctx.store.setState({ statusMessage: `Could not remove the model: ${err instanceof Error ? err.message : String(err)}` }));
   },
+  'open-delete-sites': (_el, ctx) => {
+    const st = ctx.store.getState();
+    // Start with the open site ticked: deleting the site you are done with is the common case.
+    ctx.store.setState({ activeModal: 'delete-sites', deleteSiteIds: new Set(st.activeSiteId !== null ? [st.activeSiteId] : []) });
+  },
+  'delete-sites-select': (el, ctx) => {
+    const st = ctx.store.getState();
+    const what = el.dataset['select'] ?? '';
+    if (what === 'all') ctx.store.setState({ deleteSiteIds: new Set(st.sites.map((s) => s.siteId)) });
+    else if (what === 'none') ctx.store.setState({ deleteSiteIds: new Set() });
+    else {
+      // A place's surveys (space-separated site ids): tick them all, keeping other ticks.
+      const known = new Set(st.sites.map((s) => s.siteId));
+      const ids = what.split(' ').filter((id) => known.has(id));
+      ctx.store.setState({ deleteSiteIds: new Set([...st.deleteSiteIds, ...ids]) });
+    }
+  },
+  'delete-sites-confirm': (_el, ctx) => {
+    const st = ctx.store.getState();
+    const chosen = st.sites.filter((s) => st.deleteSiteIds.has(s.siteId));
+    if (chosen.length === 0 || st.batchRunning || st.enhancing || st.deletingSites) return;
+    const photos = chosen.reduce((n, s) => n + s.photoOrder.length, 0);
+    const what =
+      chosen.length === 1
+        ? `"${chosen[0]!.name}" (${photos} photo${photos === 1 ? '' : 's'})`
+        : `${chosen.length} sites (${photos} photo${photos === 1 ? '' : 's'})`;
+    const all = chosen.length === st.sites.length ? ' This is every site: a new empty site will be created.' : '';
+    if (!ctx.ui.confirm(`Delete ${what} and all their results from this browser? This cannot be undone.${all}`)) return;
+    ctx.store.setState({ deletingSites: true });
+    void ctx.actions
+      .deleteSites(chosen.map((s) => s.siteId))
+      .then(({ kept }) => {
+        ctx.store.setState({ deletingSites: false, deleteSiteIds: new Set(kept), ...(kept.length === 0 ? { activeModal: null } : {}) });
+      })
+      .catch((err: unknown) => {
+        ctx.store.setState({ deletingSites: false, statusMessage: `Could not delete: ${err instanceof Error ? err.message : String(err)}` });
+      });
+  },
   'printable-report': (_el, ctx) => ctx.ui.openReport(),
   'clear-model-cache': (_el, ctx) => {
     void clearModelCache()
@@ -81,6 +119,17 @@ export function handleDialogClick(target: ElementLike, preventDefault: () => voi
     return true;
   }
   return false;
+}
+
+/** Ticking a site in the Delete sites dialog; returns true when handled. */
+export function handleDialogChange(target: ElementLike & { checked?: boolean }, ctx: EventContext): boolean {
+  const siteId = target.dataset['deleteSiteId'];
+  if (siteId === undefined) return false;
+  const next = new Set(ctx.store.getState().deleteSiteIds);
+  if (target.checked) next.add(siteId);
+  else next.delete(siteId);
+  ctx.store.setState({ deleteSiteIds: next });
+  return true;
 }
 
 /** Export buttons (Export dialog, Back up now); returns true when handled. */

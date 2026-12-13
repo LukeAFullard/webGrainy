@@ -707,3 +707,90 @@ describe('browser storage full', () => {
     expect(st.photoErrors.has('p1')).toBe(false);
   });
 });
+
+describe('deleting sites', () => {
+  const notOpenHere = async (id: string, here: string | null, fn: () => Promise<void>) => (id === here ? false : (await fn(), true));
+
+  it('deletes other sites with their photos and results, keeping the open one', async () => {
+    const world = fakeWorld();
+    world.sites.set('a', site('a', ['pa']));
+    world.sites.set('b', site('b', ['pb']));
+    world.sites.set('c', site('c', []));
+    world.photos.set('pa', photo('pa', 'a'));
+    world.photos.set('pb', photo('pb', 'b'));
+    world.results.set('pb', { photoId: 'pb', status: 'error', updatedAt: 0 });
+    const { store, actions } = setup(world, { ifSiteNotOpen: notOpenHere });
+    await actions.createDefaultOrLoadSites();
+    expect(store.getState().activeSiteId).toBe('a');
+    store.setState({ compareSiteIds: ['a', 'b'], retentionHeld: ['b'] });
+
+    const res = await actions.deleteSites(['b', 'c']);
+    expect(res).toEqual({ deleted: ['b', 'c'], kept: [] });
+    expect([...world.sites.keys()]).toEqual(['a']);
+    expect(world.photos.has('pb')).toBe(false);
+    expect(world.results.has('pb')).toBe(false);
+    const st = store.getState();
+    expect(st.activeSiteId).toBe('a');
+    expect(st.sites.map((s) => s.siteId)).toEqual(['a']);
+    expect(st.compareSiteIds).toEqual(['a']);
+    expect(st.retentionHeld).toEqual([]);
+    expect(st.statusMessage).toBe('Deleted 2 sites from this browser.');
+  });
+
+  it('deleting the open site opens the next remaining site first', async () => {
+    const world = fakeWorld();
+    world.sites.set('a', site('a', ['pa']));
+    world.sites.set('b', site('b', ['pb']));
+    world.photos.set('pa', photo('pa', 'a'));
+    world.photos.set('pb', photo('pb', 'b'));
+    const { store, actions } = setup(world, { ifSiteNotOpen: notOpenHere });
+    await actions.createDefaultOrLoadSites();
+
+    const res = await actions.deleteSites(['a']);
+    expect(res.deleted).toEqual(['a']);
+    const st = store.getState();
+    expect(st.activeSiteId).toBe('b');
+    expect(st.photos.map((p) => p.photoId)).toEqual(['pb']);
+    expect(st.sites.map((s) => s.siteId)).toEqual(['b']);
+    expect(st.statusMessage).toBe('Deleted site "Site a" from this browser.');
+  });
+
+  it('deleting every site leaves a new empty "Field Site 1"', async () => {
+    const world = fakeWorld();
+    world.sites.set('a', { ...site('a', ['pa']), name: 'Field Site 1' });
+    world.sites.set('b', site('b', []));
+    world.photos.set('pa', photo('pa', 'a'));
+    const { store, actions } = setup(world, { ifSiteNotOpen: notOpenHere });
+    await actions.createDefaultOrLoadSites();
+
+    const res = await actions.deleteSites(['a', 'b']);
+    expect(res.deleted.sort()).toEqual(['a', 'b']);
+    const st = store.getState();
+    expect(st.sites).toHaveLength(1);
+    expect(st.sites[0]!.name).toBe('Field Site 1');
+    expect(st.sites[0]!.siteId).not.toBe('a');
+    expect(st.activeSiteId).toBe(st.sites[0]!.siteId);
+    expect(st.photos).toEqual([]);
+    expect(world.photos.size).toBe(0);
+  });
+
+  it('never deletes a site open in another tab, and nothing while photos are analysed', async () => {
+    const world = fakeWorld();
+    world.sites.set('a', site('a', []));
+    world.sites.set('busy', site('busy', []));
+    const { store, actions } = setup(world, {
+      ifSiteNotOpen: async (id, here, fn) => (id === here || id === 'busy' ? false : (await fn(), true)),
+    });
+    await actions.createDefaultOrLoadSites();
+
+    store.setState({ batchRunning: true });
+    expect(await actions.deleteSites(['busy'])).toEqual({ deleted: [], kept: ['busy'] });
+    expect(world.sites.has('busy')).toBe(true);
+    expect(store.getState().statusMessage).toMatch(/cannot be deleted while photos are being analysed/);
+
+    store.setState({ batchRunning: false });
+    expect(await actions.deleteSites(['busy'])).toEqual({ deleted: [], kept: ['busy'] });
+    expect(world.sites.has('busy')).toBe(true);
+    expect(store.getState().statusMessage).toBe('Not deleted (open in another tab, or storage refused): "Site busy".');
+  });
+});

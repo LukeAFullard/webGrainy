@@ -98,7 +98,7 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
         <div class="row">
           <button type="button" class="btn btn-sm" data-action="rename-site" title="Rename this site" ${activeSite ? '' : 'disabled'}>Rename</button>
           <button type="button" class="btn btn-sm" data-action="new-site" title="Create a new site">+ New</button>
-
+          <button type="button" class="btn btn-sm" data-action="open-delete-sites" title="Delete this site, or several sites you are done with, from this browser" ${activeSite && !state.batchRunning && !state.enhancing ? '' : 'disabled'}>Delete…</button>
           <button type="button" class="btn btn-sm" data-action="import-archive" title="Open a saved .webgrainy project">Open</button>
         </div>
       </div>

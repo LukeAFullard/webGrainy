@@ -509,3 +509,70 @@ describe('Tidy outlines actions', () => {
   });
 });
 
+describe('Delete sites dialog', () => {
+  const sites = ['s1', 's2', 's3'].map(
+    (id, i) => ({ ...site, siteId: id, name: `Reach ${i + 1}`, photoOrder: id === 's2' ? ['p1', 'p2'] : [], ...(id !== 's1' ? { place: 'Upper' } : {}) }) as SiteRecord,
+  );
+
+  function dialogSetup() {
+    const env = setup();
+    env.store.setState({ sites, activeSiteId: 's1' });
+    const deleteSites = vi.fn(async (ids: readonly string[]) => ({ deleted: [...ids], kept: [] as string[] }));
+    const confirm = vi.fn(() => true);
+    Object.assign(env.actions, { deleteSites });
+    Object.assign((env.ctx as unknown as { ui: Record<string, unknown> }).ui, { confirm });
+    return { ...env, deleteSites, confirm };
+  }
+
+  it('opens with the open site ticked; ticks follow checkboxes, place and all/none buttons', () => {
+    const { ctx, store } = dialogSetup();
+    click(el({ 'data-action': 'open-delete-sites' }), ctx);
+    expect(store.getState().activeModal).toBe('delete-sites');
+    expect([...store.getState().deleteSiteIds]).toEqual(['s1']);
+
+    routeChange(el({ 'data-delete-site-id': 's1' }, { tagName: 'INPUT', type: 'checkbox', checked: false }), ctx);
+    expect(store.getState().deleteSiteIds.size).toBe(0);
+    click(el({ 'data-action': 'delete-sites-select', 'data-select': 's2 s3 unknown' }), ctx);
+    expect([...store.getState().deleteSiteIds].sort()).toEqual(['s2', 's3']);
+    click(el({ 'data-action': 'delete-sites-select', 'data-select': 'all' }), ctx);
+    expect(store.getState().deleteSiteIds.size).toBe(3);
+    click(el({ 'data-action': 'delete-sites-select', 'data-select': 'none' }), ctx);
+    expect(store.getState().deleteSiteIds.size).toBe(0);
+  });
+
+  it('asks before deleting, then deletes the ticked sites and closes', async () => {
+    const { ctx, store, deleteSites, confirm } = dialogSetup();
+    store.setState({ activeModal: 'delete-sites', deleteSiteIds: new Set(['s2', 's3']) });
+    confirm.mockReturnValueOnce(false);
+    click(el({ 'data-action': 'delete-sites-confirm' }), ctx);
+    expect(String((confirm.mock.calls[0] as unknown[])[0])).toMatch(/^Delete 2 sites \(2 photos\) and all their results/);
+    expect(deleteSites).not.toHaveBeenCalled();
+
+    click(el({ 'data-action': 'delete-sites-confirm' }), ctx);
+    expect(deleteSites).toHaveBeenCalledWith(['s2', 's3']);
+    await vi.waitFor(() => expect(store.getState().activeModal).toBeNull());
+    expect(store.getState().deletingSites).toBe(false);
+  });
+
+  it('keeps the dialog open with the sites that could not be deleted', async () => {
+    const { ctx, store, deleteSites } = dialogSetup();
+    deleteSites.mockResolvedValueOnce({ deleted: ['s2'], kept: ['s3'] });
+    store.setState({ activeModal: 'delete-sites', deleteSiteIds: new Set(['s2', 's3']) });
+    click(el({ 'data-action': 'delete-sites-confirm' }), ctx);
+    await vi.waitFor(() => expect(store.getState().deletingSites).toBe(false));
+    expect(store.getState().activeModal).toBe('delete-sites');
+    expect([...store.getState().deleteSiteIds]).toEqual(['s3']);
+  });
+
+  it('warns when every site is ticked, and does nothing during an analysis', () => {
+    const { ctx, store, deleteSites, confirm } = dialogSetup();
+    store.setState({ deleteSiteIds: new Set(['s1', 's2', 's3']) });
+    confirm.mockReturnValueOnce(false);
+    click(el({ 'data-action': 'delete-sites-confirm' }), ctx);
+    expect(String((confirm.mock.calls[0] as unknown[])[0])).toMatch(/This is every site: a new empty site will be created/);
+    store.setState({ batchRunning: true });
+    click(el({ 'data-action': 'delete-sites-confirm' }), ctx);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(deleteSites).not.toHaveBeenCalled();
+  });
+});
