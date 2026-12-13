@@ -239,8 +239,17 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
             <span class="label-row">Multi-scale ${helpButton('multiScale')}</span>
             <select class="select" data-param="multiScale">
               <option value="off" ${p.multiScale === 'off' ? 'selected' : ''}>Off (single scale)</option>
-              <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤4096px)</option>
-              <option value="1x-2x-4x" ${p.multiScale === '1x-2x-4x' ? 'selected' : ''}>1× + 2× + 4× (≤4096px)</option>
+              <optgroup label="Upscaled (fine gravel)">
+                <option value="1x-2x" ${p.multiScale === '1x-2x' ? 'selected' : ''}>1× + 2× (≤4096px)</option>
+                <option value="1x-2x-4x" ${p.multiScale === '1x-2x-4x' ? 'selected' : ''}>1× + 2× + 4× (≤4096px)</option>
+              </optgroup>
+              <optgroup label="Downscaled (high-res, large cobbles)">
+                <option value="0.5x-1x" ${p.multiScale === '0.5x-1x' ? 'selected' : ''}>0.5× + 1×</option>
+                <option value="0.25x-0.5x-1x" ${p.multiScale === '0.25x-0.5x-1x' ? 'selected' : ''}>0.25× + 0.5× + 1×</option>
+              </optgroup>
+              <optgroup label="Mixed (poorly sorted beds)">
+                <option value="0.5x-1x-2x" ${p.multiScale === '0.5x-1x-2x' ? 'selected' : ''}>0.5× + 1× + 2× (≤4096px)</option>
+              </optgroup>
             </select>
           </label>
         </div>

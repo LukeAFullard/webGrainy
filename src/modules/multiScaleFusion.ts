@@ -30,11 +30,48 @@ import { computeGrainMorphometrics, DEFAULT_POSTPROCESS_OPTIONS } from './postpr
 /** Hard upper cap on working-image side length (px) to stay within browser memory limits. */
 export const MAX_MULTI_SCALE_SIDE = 4096;
 
+/** Every multi-scale mode other than 'off', in the order the app offers them. */
+export const MULTI_SCALE_MODES: readonly Exclude<MultiScaleMode, 'off'>[] = [
+  '1x-2x',
+  '1x-2x-4x',
+  '0.5x-1x',
+  '0.25x-0.5x-1x',
+  '0.5x-1x-2x',
+];
+
 /** Default side-length caps for each multi-scale mode. */
 export const DEFAULT_MULTI_SCALE_MAX_SIDE: Readonly<Record<Exclude<MultiScaleMode, 'off'>, number>> = {
   '1x-2x': 4096,
   '1x-2x-4x': 4096,
+  '0.5x-1x': 4096,
+  '0.25x-0.5x-1x': 4096,
+  '0.5x-1x-2x': 4096,
 };
+
+/**
+ * Resolution multipliers (relative to the base working image) each mode asks for, below and
+ * above `1×`. `autoCoarse` modes also get coarser rescue passes when the base is already large.
+ */
+const MULTI_SCALE_LADDERS: Readonly<
+  Record<Exclude<MultiScaleMode, 'off'>, { coarse: readonly number[]; fine: readonly number[]; autoCoarse: boolean }>
+> = {
+  '1x-2x': { coarse: [], fine: [2], autoCoarse: true },
+  '1x-2x-4x': { coarse: [], fine: [2, 4], autoCoarse: true },
+  '0.5x-1x': { coarse: [0.5], fine: [], autoCoarse: false },
+  '0.25x-0.5x-1x': { coarse: [0.25, 0.5], fine: [], autoCoarse: false },
+  '0.5x-1x-2x': { coarse: [0.5], fine: [2], autoCoarse: false },
+};
+
+/**
+ * Smallest longest side (px) of a downscaled pass: below this a pass is a thumbnail of one or
+ * two model tiles and adds nothing, so it is left out.
+ */
+export const MIN_COARSE_PASS_SIDE = 512;
+
+/** True if `value` is a multi-scale mode name (including 'off'). */
+export function isMultiScaleMode(value: unknown): value is MultiScaleMode {
+  return value === 'off' || (MULTI_SCALE_MODES as readonly unknown[]).includes(value);
+}
 
 /** Effective working-image tile size seen by each segmentation model. */
 export function modelWorkingTileSize(modelKind: ModelKind): number {
@@ -105,19 +142,23 @@ export interface MultiScaleFusionResult {
 }
 
 function formatScaleLabel(mult: number): string {
-  const rounded = Math.round(mult * 10) / 10;
-  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}×`;
+  // Two decimals at most, trailing zeros dropped: 0.25×, 0.5×, 1×, 2×, 2.56×.
+  return `${+(Math.round(mult * 100) / 100).toFixed(2)}×`;
 }
 
 /**
  * Plans the coarse-to-fine resolution ladder for a photo.
  *
  * - Always includes the base working image (`1×`) determined by `scaleMode`.
- * - Adds finer levels (`2×`, and `4×` for `'1x-2x-4x'`) up to `maxSide` (default 4096 px),
- *   skipping any candidate that adds less than 25% linear resolution over the previous level.
- * - When the base working image itself is already large (`>= 1536 px`, e.g. `1.0x Full` on a
- *   high-res photo or a pre-upscaled image), prepends a coarser `0.5×` (and `0.25×` at `>= 3072 px`)
- *   pass so very large cobbles still fit inside a single model tile.
+ * - Downscaled modes (`'0.5x-1x'`, `'0.25x-0.5x-1x'`) and the mixed mode (`'0.5x-1x-2x'`) add
+ *   exactly the coarser passes they name, each resampled from the full decoded photo, leaving
+ *   out any pass whose longest side would be under `MIN_COARSE_PASS_SIDE`.
+ * - Upscaled modes (`'1x-2x'`, `'1x-2x-4x'`) add no coarse pass on ordinary photos, but when
+ *   the base working image itself is already large (`>= 1536 px`, e.g. `1.0x Full` on a high-res
+ *   photo) prepend a `0.5×` (and `0.25×` at `>= 3072 px`) rescue pass so very large cobbles still
+ *   fit inside a single model tile.
+ * - Finer passes (`2×`, `4×`) are capped at `maxSide` (default 4096 px), skipping any that adds
+ *   less than 25% linear resolution over the previous pass.
  */
 export function planMultiScaleLevels(
   decodedWidth: number,
@@ -144,10 +185,11 @@ export function planMultiScaleLevels(
     };
   };
 
-  if (mode === 'off') {
+  if (mode === 'off' || !isMultiScaleMode(mode)) {
     return [makeLevel(baseW, baseH)];
   }
 
+  const ladder = MULTI_SCALE_LADDERS[mode];
   const defaultCap = DEFAULT_MULTI_SCALE_MAX_SIDE[mode];
   const requestedCap =
     maxSideOverride !== undefined && Number.isFinite(maxSideOverride) && maxSideOverride > 0
@@ -155,23 +197,31 @@ export function planMultiScaleLevels(
       : defaultCap;
   const maxSide = Math.min(MAX_MULTI_SCALE_SIDE, Math.max(baseMax, requestedCap));
 
-  const levels: MultiScalePlanLevel[] = [];
-
-  // Prepend coarser passes when base working size is already large (> 1536 px) so boulders
-  // fit comfortably inside a single 256 px tile.
-  if (baseMax >= 3072 && Math.round(baseMax * 0.25) >= 512) {
-    levels.push(makeLevel(Math.max(1, Math.round(baseW * 0.25)), Math.max(1, Math.round(baseH * 0.25))));
+  // Coarser passes, coarsest first.
+  const coarseMultipliers: number[] = [...ladder.coarse];
+  if (ladder.autoCoarse) {
+    // Rescue passes when the base working size is already large, so boulders fit comfortably
+    // inside a single model tile.
+    if (baseMax >= 3072) coarseMultipliers.push(0.25);
+    if (baseMax >= 1536) coarseMultipliers.push(0.5);
   }
-  if (baseMax >= 1536 && Math.round(baseMax * 0.5) >= 512) {
-    levels.push(makeLevel(Math.max(1, Math.round(baseW * 0.5)), Math.max(1, Math.round(baseH * 0.5))));
+  coarseMultipliers.sort((a, b) => a - b);
+
+  const levels: MultiScalePlanLevel[] = [];
+  for (const m of coarseMultipliers) {
+    if (Math.round(baseMax * m) < MIN_COARSE_PASS_SIDE) continue;
+    const w = Math.max(1, Math.round(baseW * m));
+    const h = Math.max(1, Math.round(baseH * m));
+    const prev = levels[levels.length - 1];
+    if (prev !== undefined && prev.width === w && prev.height === h) continue;
+    levels.push(makeLevel(w, h));
   }
 
   // Base 1x level
   levels.push(makeLevel(baseW, baseH));
 
   // Finer levels up to maxSide
-  const fineMultipliers = mode === '1x-2x' ? [2] : [2, 4];
-  for (const m of fineMultipliers) {
+  for (const m of ladder.fine) {
     let w = Math.max(1, Math.round(baseW * m));
     let h = Math.max(1, Math.round(baseH * m));
     const maxDim = Math.max(w, h);

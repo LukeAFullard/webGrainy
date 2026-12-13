@@ -24,8 +24,13 @@ export type ScaleMode = 'auto' | '1.0x' | '0.5x' | '0.25x';
  * Optional multi-scale pyramid analysis: runs the model across multiple resolutions
  * (coarse-to-fine, up to a side-length cap) and fuses the masks so large cobbles stay
  * intact while fine grains gain resolution.
+ *
+ * - Upscaled: `'1x-2x'`, `'1x-2x-4x'` (fine gravel; coarser rescue passes are added
+ *   automatically when the base working image is already large).
+ * - Downscaled: `'0.5x-1x'`, `'0.25x-0.5x-1x'` (high-resolution photos of cobbles/boulders).
+ * - Mixed: `'0.5x-1x-2x'` (poorly sorted beds: one pass below and one above the base).
  */
-export type MultiScaleMode = 'off' | '1x-2x' | '1x-2x-4x';
+export type MultiScaleMode = 'off' | '1x-2x' | '1x-2x-4x' | '0.5x-1x' | '0.25x-0.5x-1x' | '0.5x-1x-2x';
 
 export type ExecutionProvider = 'webgpu' | 'wasm';
 
@@ -289,8 +294,8 @@ export interface AnalysisConfig {
   tidyOutlines?: boolean;
   scaleMode?: ScaleMode;
   /**
-   * Optional multi-scale pyramid analysis ('off' | '1x-2x' | '1x-2x-4x'): runs coarse-to-fine
-   * and fuses masks across resolutions so large cobbles stay intact while fine grains gain pixels.
+   * Optional multi-scale pyramid analysis (see MultiScaleMode): runs coarse-to-fine and fuses
+   * masks across resolutions so large cobbles stay intact while fine grains gain pixels.
    */
   multiScale?: MultiScaleMode;
   /** Maximum working-image side length (px) for multi-scale analysis (default 4096 for both modes). */
@@ -334,7 +339,7 @@ export interface AnalysisProvenance {
   /** Always 'cellpose' (upstream-exact tiling); archives from before v0.2 may say 'legacy'. */
   inferencePipeline?: string;
   scaleMode?: string;
-  /** Multi-scale pyramid mode used, if enabled ('1x-2x' or '1x-2x-4x'). */
+  /** Multi-scale pyramid mode used, if enabled (see MultiScaleMode). */
   multiScale?: Exclude<MultiScaleMode, 'off'>;
   /** Effective scale factors (working px / original px) of every fused pass, coarsest to finest. */
   multiScaleScales?: number[];
