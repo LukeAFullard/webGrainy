@@ -453,6 +453,19 @@ export class ImageGrainsEngine {
           )
         : null;
 
+    if (plannedLevels !== null && plannedLevels.length < 2) {
+      // Nothing to fuse (e.g. a downscaled pass would be under MIN_COARSE_PASS_SIDE, or every
+      // finer pass is beyond the side cap): say so rather than silently running one scale.
+      emit('warning', {
+        code: 'multi-scale-single-pass',
+        model: selectedModel,
+        message:
+          `Multi-scale (${multiScaleMode}) needs at least two resolutions, but this photo allows only one ` +
+          `(${plannedLevels[0]?.width ?? 0}×${plannedLevels[0]?.height ?? 0} px working image): it was analysed at a single scale. ` +
+          'Downscaled passes need a working image of at least 1024 px a side; try Scale mode "1.0x Full" or an upscaled multi-scale mode.',
+      });
+    }
+
     if (plannedLevels !== null && plannedLevels.length >= 2) {
       multiScaleUsed = multiScaleMode as Exclude<MultiScaleMode, 'off'>;
       multiScaleScales = plannedLevels.map((l) => l.effectiveScaleFactor);

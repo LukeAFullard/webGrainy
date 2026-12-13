@@ -61,7 +61,7 @@ export interface UiAnalysisParams {
   /** Cellpose-SAM weight file: auto / fp16 / int8 / fp4. */
   cpsamWeights: CpsamWeights;
   scaleMode: ScaleMode;
-  /** Optional multi-scale pyramid analysis ('off' | '1x-2x' | '1x-2x-4x'). */
+  /** Optional multi-scale pyramid analysis (see MultiScaleMode). */
   multiScale: MultiScaleMode;
   applyClahe: boolean;
   claheClipLimit: number;

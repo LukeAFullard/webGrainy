@@ -4,6 +4,7 @@ import {
   buildScaleWorkingImage,
   fuseMultiScaleMasks,
   levelBorderMarginPx,
+  MULTI_SCALE_MODES,
   planMultiScaleLevels,
   projectLabelMaskToGrid,
   type MultiScaleLevelResult,
@@ -22,6 +23,7 @@ import { withinSiteSettingDifferences } from '../src/modules/siteProvenance.js';
 import { applyEvent, describeActivity, newActivity, startPhoto } from '../src/ui/progress.js';
 import { computeViewExportDimensions } from '../src/ui/canvasViewport.js';
 import { sanitizeAnalysisParams } from '../src/ui/savedSettings.js';
+import { analysisWorkingScale } from '../src/modules/siteBatch.js';
 import type { SitePhotoInput } from '../src/modules/siteTypes.js';
 
 function drawDisk(
@@ -106,7 +108,7 @@ describe('multiScaleFusion', () => {
     it('prepends coarser rescue passes when base working size is already large (1.0x Full)', () => {
       const levels = planMultiScaleLevels(3200, 2400, 3200, 2400, '1.0x', '1x-2x-4x');
       expect(levels.map((l) => l.width)).toEqual([800, 1600, 3200, 4096]);
-      expect(levels[0]!.label).toBe('0.3×'); // 0.25 rounded to 1 decimal
+      expect(levels[0]!.label).toBe('0.25×');
       expect(levels[1]!.label).toBe('0.5×');
       expect(levels[2]!.label).toBe('1×');
     });
@@ -118,6 +120,55 @@ describe('multiScaleFusion', () => {
       const auto = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', '1x-2x-4x');
       expect(auto.map((l) => levelBorderMarginPx(2, l))).toEqual([2, 4, 8]);
       expect(levelBorderMarginPx(0, auto[2]!)).toBe(0);
+    });
+
+    it('plans downscaled ladders from the full photo for high-res images', () => {
+      // 4000x3000 at 1.0x Full: base 4000; 0.5x = 2000, 0.25x = 1000 (resampled from the photo).
+      const d1 = planMultiScaleLevels(4000, 3000, 4000, 3000, '1.0x', '0.5x-1x');
+      expect(d1.map((l) => [l.width, l.height, l.label])).toEqual([
+        [2000, 1500, '0.5×'],
+        [4000, 3000, '1×'],
+      ]);
+      expect(d1[0]!.effectiveScaleFactor).toBeCloseTo(0.5, 6);
+      const d2 = planMultiScaleLevels(4000, 3000, 4000, 3000, '1.0x', '0.25x-0.5x-1x');
+      expect(d2.map((l) => l.label)).toEqual(['0.25×', '0.5×', '1×']);
+      expect(d2.map((l) => l.width)).toEqual([1000, 2000, 4000]);
+      // Explicit downscaled modes never add finer passes.
+      expect(d2[d2.length - 1]!.scaleMultiplier).toBe(1);
+    });
+
+    it('leaves out downscaled passes under 512 px a side', () => {
+      // Auto on a 4000x3000 photo: base 1024 -> 0.5x (512) kept, 0.25x (256) dropped.
+      const auto = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', '0.25x-0.5x-1x');
+      expect(auto.map((l) => l.width)).toEqual([512, 1024]);
+      // A small photo has no room for a downscaled pass: one level only (engine runs single-scale).
+      const small = planMultiScaleLevels(800, 600, 800, 600, 'auto', '0.5x-1x');
+      expect(small.map((l) => l.width)).toEqual([800]);
+    });
+
+    it('plans the mixed 0.5x + 1x + 2x ladder, capping the fine pass at 4096 px', () => {
+      const auto = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', '0.5x-1x-2x');
+      expect(auto.map((l) => [l.width, l.label])).toEqual([
+        [512, '0.5×'],
+        [1024, '1×'],
+        [2048, '2×'],
+      ]);
+      // 1.0x Full at 2400 px: 0.5x = 1200, base 2400, 2x capped to 4096 (1.7x of base, kept).
+      const full = planMultiScaleLevels(2400, 1800, 2400, 1800, '1.0x', '0.5x-1x-2x');
+      expect(full.map((l) => l.width)).toEqual([1200, 2400, 4096]);
+      // Explicit modes add no automatic 0.25x rescue pass even on a large base.
+      const big = planMultiScaleLevels(4000, 3000, 4000, 3000, '1.0x', '0.5x-1x-2x');
+      expect(big.map((l) => l.width)).toEqual([2000, 4000]);
+    });
+
+    it('treats an unknown mode as single-scale', () => {
+      const levels = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', 'bogus' as never);
+      expect(levels).toHaveLength(1);
+    });
+
+    it('reports the finest pass scale for Min size conversions in every mode', () => {
+      expect(analysisWorkingScale(4000, 3000, '1.0x', undefined, '0.5x-1x')).toBeCloseTo(1, 6);
+      expect(analysisWorkingScale(4000, 3000, 'auto', undefined, '0.5x-1x-2x')).toBeCloseTo(2048 / 4000, 6);
     });
 
     it('returns a single level when mode is off', () => {
@@ -387,6 +438,11 @@ describe('multiScaleFusion', () => {
       // Verify savedSettings accepts multiScale options and rejects bogus ones
       expect(sanitizeAnalysisParams({ multiScale: '1x-2x-4x' }).multiScale).toBe('1x-2x-4x');
       expect(sanitizeAnalysisParams({ multiScale: 'bogus' }).multiScale).toBe('off');
+      for (const m of MULTI_SCALE_MODES) {
+        expect(sanitizeAnalysisParams({ multiScale: m }).multiScale).toBe(m);
+        expect(sanitizeProvenance({ ...prov, multiScale: m }, 1)!.multiScale).toBe(m);
+      }
+      expect(sanitizeProvenance({ ...prov, multiScale: 'bogus' }, 1)!.multiScale).toBeUndefined();
 
       // Verify withinSiteSettingDifferences warns when mixing single-scale and multi-scale photos
       const singleSession = await engine.analyzeImage(
@@ -399,6 +455,76 @@ describe('multiScaleFusion', () => {
       ];
       const diffs = withinSiteSettingDifferences(inputs);
       expect(diffs.some((d) => d.setting === 'multi-scale')).toBe(true);
+    });
+
+    it('runs a downscaled multi-scale mode through the engine on a high-res photo', async () => {
+      // 1200x1200 at 1.0x Full: 0.5x pass (600 px) + 1x base (1200 px).
+      const origW = 1200;
+      const origH = 1200;
+      const rgba = new Uint8ClampedArray(origW * origH * 4).fill(128);
+      for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+      const mockSession: InferenceSessionLike = {
+        async run(feeds) {
+          const t = feeds['image'] as { dims: readonly number[] };
+          const n = t.dims[2]! * t.dims[3]!;
+          const out = new Float32Array(3 * n);
+          out.fill(-5, 2 * n, 3 * n);
+          return { flows_cellprob: { data: out, dims: [1, 3, t.dims[2]!, t.dims[3]!] } };
+        },
+      };
+      const engine = new ImageGrainsEngine({ sessionFactory: async () => mockSession });
+      const passes: number[] = [];
+      const session = await engine.analyzeImage(
+        { data: rgba, width: origW, height: origH },
+        {
+          model: 'cpsam',
+          scaleMode: '1.0x',
+          multiScale: '0.5x-1x',
+          onProgress: (stage, detail) => {
+            const d = detail as Record<string, unknown> | undefined;
+            if (stage === 'inference' && typeof d?.['width'] === 'number' && typeof d?.['scaleIndex'] === 'number') {
+              if (!passes.includes(d['width'] as number)) passes.push(d['width'] as number);
+            }
+          },
+        },
+      );
+      expect(passes).toEqual([600, 1200]);
+      const prov = session.getProvenance()!;
+      expect(prov.multiScale).toBe('0.5x-1x');
+      expect(prov.multiScaleScales).toEqual([0.5, 1]);
+      // Results live on the finest (1x) grid, so the border margin is the configured 2 px.
+      expect(session.workingImage.width).toBe(1200);
+      expect(session.workingImage.effectiveScaleFactor).toBeCloseTo(1, 6);
+      expect(session.getBorderMargin()).toBe(2);
+    });
+
+    it('warns and runs single-scale when a multi-scale mode leaves only one pass', async () => {
+      const rgba = new Uint8ClampedArray(300 * 300 * 4).fill(128);
+      const mockSession: InferenceSessionLike = {
+        async run(feeds) {
+          const t = feeds['image'] as { dims: readonly number[] };
+          const n = t.dims[2]! * t.dims[3]!;
+          const out = new Float32Array(3 * n);
+          out.fill(-5, 2 * n, 3 * n);
+          return { flows_cellprob: { data: out, dims: [1, 3, t.dims[2]!, t.dims[3]!] } };
+        },
+      };
+      const engine = new ImageGrainsEngine({ sessionFactory: async () => mockSession });
+      const warnings: string[] = [];
+      const session = await engine.analyzeImage(
+        { data: rgba, width: 300, height: 300 },
+        {
+          model: 'cpsam',
+          scaleMode: '1.0x',
+          multiScale: '0.5x-1x',
+          onProgress: (stage, detail) => {
+            if (stage === 'warning') warnings.push(String((detail as { code?: unknown }).code));
+          },
+        },
+      );
+      expect(warnings).toContain('multi-scale-single-pass');
+      expect(session.getProvenance()!.multiScale).toBeUndefined();
+      expect(session.workingImage.width).toBe(300);
     });
   });
 

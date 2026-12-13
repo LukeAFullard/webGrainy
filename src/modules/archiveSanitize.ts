@@ -11,6 +11,7 @@ import type { AnalysisConfig, AnalysisProvenance, CalibrationResult, ModelId, Mo
 import { MAX_FINE_GRAIN_UPSCALE } from './imagePreprocess.js';
 import { cleanGeoKeys } from './georef.js';
 import { MODEL_FILES } from './modelCache.js';
+import { MULTI_SCALE_MODES } from './multiScaleFusion.js';
 import { POSTPROCESS_LIMITS, isValidPostProcessValue } from './postprocessCore.js';
 import type { RoiExclusionConfig } from './roiAndRectify.js';
 import type { PhotoEnhancementInfo, PhotoGeoreference, PhotoProcessingStep, SitePhotoMetadata } from './siteTypes.js';
@@ -106,7 +107,7 @@ export function sanitizeProvenance(raw: unknown, effectiveScaleFactor: number): 
     ...(oneOf(raw['executionProvider'], ['webgpu', 'wasm'] as const) ? { executionProvider: raw['executionProvider'] as string } : {}),
     ...(oneOf(raw['inferencePipeline'], ['cellpose', 'legacy'] as const) ? { inferencePipeline: raw['inferencePipeline'] as string } : {}),
     ...(oneOf(raw['scaleMode'], ['auto', '1.0x', '0.5x', '0.25x'] as const) ? { scaleMode: raw['scaleMode'] as string } : {}),
-    ...(oneOf(raw['multiScale'], ['1x-2x', '1x-2x-4x'] as const) ? { multiScale: raw['multiScale'] as '1x-2x' | '1x-2x-4x' } : {}),
+    ...(oneOf(raw['multiScale'], MULTI_SCALE_MODES) ? { multiScale: raw['multiScale'] as (typeof MULTI_SCALE_MODES)[number] } : {}),
     ...(Array.isArray(raw['multiScaleScales']) &&
     raw['multiScaleScales'].length > 0 &&
     raw['multiScaleScales'].length <= 8 &&
