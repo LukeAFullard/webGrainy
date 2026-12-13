@@ -28,9 +28,10 @@ export type ScaleMode = 'auto' | '1.0x' | '0.5x' | '0.25x';
  * - Upscaled: `'1x-2x'`, `'1x-2x-4x'` (fine gravel; coarser rescue passes are added
  *   automatically when the base working image is already large).
  * - Downscaled: `'0.5x-1x'`, `'0.25x-0.5x-1x'` (high-resolution photos of cobbles/boulders).
- * - Mixed: `'0.5x-1x-2x'` (poorly sorted beds: one pass below and one above the base).
+ * - Mixed: `'0.5x-1x-2x'` (poorly sorted beds: one pass below and one above the base) and
+ *   `'0.5x-1x-2x-4x'` (very widely graded beds: boulders down to fine gravel).
  */
-export type MultiScaleMode = 'off' | '1x-2x' | '1x-2x-4x' | '0.5x-1x' | '0.25x-0.5x-1x' | '0.5x-1x-2x';
+export type MultiScaleMode = 'off' | '1x-2x' | '1x-2x-4x' | '0.5x-1x' | '0.25x-0.5x-1x' | '0.5x-1x-2x' | '0.5x-1x-2x-4x';
 
 export type ExecutionProvider = 'webgpu' | 'wasm';
 

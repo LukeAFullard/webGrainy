@@ -161,6 +161,27 @@ describe('multiScaleFusion', () => {
       expect(big.map((l) => l.width)).toEqual([2000, 4000]);
     });
 
+    it('plans the mixed 0.5x + 1x + 2x + 4x ladder', () => {
+      // Auto on a 4000x3000 photo: base 1024; 0.5x = 512, 2x = 2048, 4x = 4096 (all from the photo).
+      const auto = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', '0.5x-1x-2x-4x');
+      expect(auto.map((l) => [l.width, l.height, l.label])).toEqual([
+        [512, 384, '0.5×'],
+        [1024, 768, '1×'],
+        [2048, 1536, '2×'],
+        [4096, 3072, '4×'],
+      ]);
+      // 1.0x Full at 1600 px: 4x (6400) is capped to 4096, still >= 1.25x the 2x pass (3200).
+      const full = planMultiScaleLevels(1600, 1200, 1600, 1200, '1.0x', '0.5x-1x-2x-4x');
+      expect(full.map((l) => l.width)).toEqual([800, 1600, 3200, 4096]);
+      // At 2400 px both fine passes cap to 4096: the redundant 4x pass is left out.
+      const big = planMultiScaleLevels(2400, 1800, 2400, 1800, '1.0x', '0.5x-1x-2x-4x');
+      expect(big.map((l) => l.width)).toEqual([1200, 2400, 4096]);
+      // Too small for the 0.5x pass: upscaled passes only.
+      const small = planMultiScaleLevels(800, 600, 800, 600, 'auto', '0.5x-1x-2x-4x');
+      expect(small.map((l) => l.width)).toEqual([800, 1600, 3200]);
+      expect(analysisWorkingScale(4000, 3000, 'auto', undefined, '0.5x-1x-2x-4x')).toBeCloseTo(4096 / 4000, 6);
+    });
+
     it('treats an unknown mode as single-scale', () => {
       const levels = planMultiScaleLevels(4000, 3000, 4000, 3000, 'auto', 'bogus' as never);
       expect(levels).toHaveLength(1);
@@ -497,6 +518,48 @@ describe('multiScaleFusion', () => {
       expect(session.workingImage.effectiveScaleFactor).toBeCloseTo(1, 6);
       expect(session.getBorderMargin()).toBe(2);
     });
+
+    it('runs all four passes of 0.5x + 1x + 2x + 4x through the engine', async () => {
+      const origW = 1024;
+      const origH = 768;
+      const rgba = new Uint8ClampedArray(origW * origH * 4).fill(128);
+      for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+      const mockSession: InferenceSessionLike = {
+        async run(feeds) {
+          const t = feeds['image'] as { dims: readonly number[] };
+          const n = t.dims[2]! * t.dims[3]!;
+          const out = new Float32Array(3 * n);
+          out.fill(-5, 2 * n, 3 * n);
+          return { flows_cellprob: { data: out, dims: [1, 3, t.dims[2]!, t.dims[3]!] } };
+        },
+      };
+      const engine = new ImageGrainsEngine({ sessionFactory: async () => mockSession });
+      const passes: string[] = [];
+      const session = await engine.analyzeImage(
+        { data: rgba, width: origW, height: origH },
+        {
+          model: 'cpsam',
+          scaleMode: '1.0x',
+          multiScale: '0.5x-1x-2x-4x',
+          // Cap the finest pass at 3072 px to keep the test quick (4x would be 4096).
+          multiScaleMaxSide: 3072,
+          onProgress: (stage, detail) => {
+            const d = detail as Record<string, unknown> | undefined;
+            if (stage === 'inference' && typeof d?.['scaleLabel'] === 'string' && typeof d?.['width'] === 'number') {
+              const tag = `${d['scaleLabel'] as string} ${d['width'] as number}`;
+              if (!passes.includes(tag)) passes.push(tag);
+            }
+          },
+        },
+      );
+      expect(passes).toEqual(['0.5× 512', '1× 1024', '2× 2048', '3× 3072']);
+      const prov = session.getProvenance()!;
+      expect(prov.multiScale).toBe('0.5x-1x-2x-4x');
+      expect(prov.multiScaleScales).toEqual([0.5, 1, 2, 3]);
+      expect(session.workingImage.width).toBe(3072);
+      // Border margin: configured 2 px at 1x, so 6 px on the 3x finest grid.
+      expect(session.getBorderMargin()).toBe(6);
+    }, 120_000);
 
     it('warns and runs single-scale when a multi-scale mode leaves only one pass', async () => {
       const rgba = new Uint8ClampedArray(300 * 300 * 4).fill(128);
