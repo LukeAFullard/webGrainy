@@ -126,13 +126,21 @@ export const sidebarActions: Record<string, ActionHandler> = {
   },
   'run-batch': (_el, ctx) => void ctx.actions.runBatch(),
   'cancel-batch': (_el, ctx) => ctx.actions.cancelBatch(),
-  'open-download-results': (_el, ctx) => {
-    ctx.store.setState({ activeModal: 'download-results' });
+  'open-download-results': (el, ctx) => {
+    const st = ctx.store.getState();
+    // The open site by default; "all" (e.g. Download all sites) ticks every site with photos.
+    const all = el.dataset['sites'] === 'all';
+    const ids = all
+      ? st.sites.filter((s) => (s.siteId === st.activeSiteId ? st.photos.length : s.photoOrder.length) > 0).map((s) => s.siteId)
+      : st.activeSiteId !== null
+        ? [st.activeSiteId]
+        : [];
+    ctx.store.setState({ activeModal: 'download-results', downloadSiteIds: new Set(ids) });
   },
   'download-results': (_el, ctx) => {
     const st = ctx.store.getState();
     if (st.downloadingResults) return;
-    void ctx.ui.downloadResults?.(st.downloadIncludeProject);
+    void ctx.ui.downloadResults?.(st.downloadIncludeProject, [...st.downloadSiteIds]);
   },
   'keep-site-longer': (_el, ctx) => {
     const st = ctx.store.getState();

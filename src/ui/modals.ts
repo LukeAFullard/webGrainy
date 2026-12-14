@@ -465,8 +465,11 @@ function coarseOutlineNote(state: AppState): string {
 }
 
 /** "Download results" dialog: what the .zip holds, and the optional project file (off by default). */
-export function renderDownloadResultsModalHtml(state: AppState): string {
+export function renderDownloadResultsModalHtml(state: AppState, records: Record<string, SiteBackupInfo | undefined> = readBackupRecords(), now = Date.now()): string {
   const site = state.sites.find((x) => x.siteId === state.activeSiteId) ?? null;
+  const chosen = state.sites.filter((s) => state.downloadSiteIds.has(s.siteId));
+  // Only the open site ticked: the usual single-site download (with its size estimate).
+  const onlyOpen = chosen.length === 1 && chosen[0]!.siteId === state.activeSiteId;
   const analysed = state.photos.filter((p) => state.sessions.has(p.photoId)).length;
   let photoBytes = 0;
   for (const p of state.photos) {
@@ -478,35 +481,105 @@ export function renderDownloadResultsModalHtml(state: AppState): string {
   }
   const mb = Math.max(1, Math.round(photoBytes / 1e6));
   const include = state.downloadIncludeProject;
+  const busy = state.downloadingResults;
+  const multi = state.sites.length > 1;
+  const sitePicker = multi ? downloadSitePickerHtml(state, records, now) : '';
+  const n = chosen.length;
+  const photos = chosen.reduce((k, s) => k + (s.siteId === state.activeSiteId ? state.photos.length : s.photoOrder.length), 0);
+  const nothing = n === 0 || (onlyOpen && analysed === 0) || photos === 0;
+  const title = onlyOpen || !multi ? `Download results${site ? `: ${esc(site.name)}` : ''}` : 'Download results';
+  const what = onlyOpen || !multi
+    ? `One .zip with every result file of this site (${analysed} analysed photo${analysed === 1 ? '' : 's'}): site summary (CSV and JSON), pooled grains, grain-size curve and printable report; for each photo its grains, summary, label mask and outlines; and a README describing the files.${
+        state.photos.some((p) => state.sessions.has(p.photoId) && photoGeoreference(p).georef)
+          ? ' GeoTIFF photos also get their outlines in map coordinates and a world file that places the mask on the map; the other files use photo pixels.'
+          : ' Outline and mask coordinates are photo pixels, not map coordinates.'
+      }`
+    : n === 1
+      ? `One .zip with every result file of "${esc(chosen[0]!.name)}", as if you opened it and downloaded its results.`
+      : `One .zip with a folder per site (${n} sites), each with the same files as a single-site download (site summary, pooled grains, grain-size curve, printable report, and per-photo grains, summary, label mask and outlines), plus <code>sites_comparison.csv</code> comparing the sites (as in the Compare tab) and a README. Sites without analysed photos are left out.`;
+  const button = busy
+    ? 'Preparing…'
+    : onlyOpen || !multi || n <= 1
+      ? 'Download .zip'
+      : `Download .zip (${n} sites)`;
   return `
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="dialog-title" class="modal-title">Download results${site ? `: ${esc(site.name)}` : ''}</h2>
+        <h2 id="dialog-title" class="modal-title">${title}</h2>
         <button type="button" class="btn btn-sm" data-action="close-modal">Close</button>
       </div>
       <div class="modal-body" tabindex="0">
-        <p>One .zip with every result file of this site (${analysed} analysed photo${analysed === 1 ? '' : 's'}): site summary (CSV and JSON), pooled grains, grain-size curve and printable report; for each photo its grains, summary, label mask and outlines; and a README describing the files.${
-          state.photos.some((p) => state.sessions.has(p.photoId) && photoGeoreference(p).georef)
-            ? ' GeoTIFF photos also get their outlines in map coordinates and a world file that places the mask on the map; the other files use photo pixels.'
-            : ' Outline and mask coordinates are photo pixels, not map coordinates.'
-        }</p>
-        ${coarseOutlineNote(state)}
+        ${sitePicker}
+        <p>${what}</p>
+        ${onlyOpen || !multi ? coarseOutlineNote(state) : ''}
         ${countedOnlyCheckbox('download-counted-only', state.exportCountedOnly)}
         <label class="checkbox-label">
           <input type="checkbox" id="download-include-project" ${include ? 'checked' : ''} />
-          Include the project file with the photos (about ${mb} MB more), to reopen this site in webGrainy later
+          ${
+            onlyOpen || !multi
+              ? `Include the project file with the photos (about ${mb} MB more), to reopen this site in webGrainy later`
+              : `Include each site's project file with its photos (${photos} photo${photos === 1 ? '' : 's'}), to reopen the sites in webGrainy later`
+          }
         </label>
         <div class="warning-banner" role="note" style="margin-top:8px;">${
           include
-            ? `The download will be about ${mb} MB larger: it contains the photos. Photos can include GPS locations, so take care when sharing the file.`
-            : 'Without the project file, this site cannot be reopened in webGrainy once it is removed from this browser: only the result files are kept. Keep your original photos in your own folders.'
+            ? `${onlyOpen || !multi ? `The download will be about ${mb} MB larger: it contains the photos.` : 'The download contains the photos, so it can be large (a .zip must stay under 4 GB: tick fewer sites if it is refused).'} Photos can include GPS locations, so take care when sharing the file.`
+            : `Without the project file${onlyOpen || !multi ? ', this site cannot' : 's, these sites cannot'} be reopened in webGrainy once removed from this browser: only the result files are kept. Keep your original photos in your own folders.`
         }</div>
+        ${busy && state.statusMessage ? `<p class="field-hint" role="status">${esc(state.statusMessage)}</p>` : ''}
         <div class="row" style="margin-top:10px;justify-content:flex-end;gap:6px;">
-          <button type="button" class="btn btn-sm btn-primary" data-action="download-results" ${analysed === 0 || state.downloadingResults ? 'disabled' : 'autofocus'}>${state.downloadingResults ? 'Preparing…' : 'Download .zip'}</button>
+          <button type="button" class="btn btn-sm btn-primary" data-action="download-results" ${nothing || busy ? 'disabled' : 'autofocus'}>${button}</button>
         </div>
       </div>
     </div>
   `;
+}
+
+/** Download results: tick the sites to include (grouped by place), when there is more than one. */
+function downloadSitePickerHtml(state: AppState, records: Record<string, SiteBackupInfo | undefined>, now: number): string {
+  const busy = state.downloadingResults;
+  const groups = groupSitesByPlace(state.sites);
+  const anyPlace = groups.some((g) => g.place !== null);
+  const byId = new Map(state.sites.map((s) => [s.siteId, s]));
+  const row = (siteId: string, label: string): string => {
+    const site = byId.get(siteId);
+    if (!site) return '';
+    const n = siteId === state.activeSiteId ? state.photos.length : site.photoOrder.length;
+    const status = backupStatus(records[siteId], n > 0, now);
+    const note =
+      n === 0
+        ? 'no photos'
+        : `${n} photo${n === 1 ? '' : 's'} · ${
+            status.needsBackup
+              ? `<span style="color:var(--warning);">${status.backedUpAt === null ? 'never downloaded' : 'changed since the last download'}</span>`
+              : `downloaded ${esc(status.ago)}`
+          }`;
+    return `<label class="checkbox-label" style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
+      <span><input type="checkbox" data-download-site-id="${esc(siteId)}" ${state.downloadSiteIds.has(siteId) ? 'checked' : ''} ${busy || n === 0 ? 'disabled' : ''} />
+      ${esc(label)}${siteId === state.activeSiteId ? ' <em>(open)</em>' : ''}</span>
+      <span class="field-hint">${note}</span>
+    </label>`;
+  };
+  const list = groups
+    .map((g) => {
+      const rows = g.surveys.map((sv) => row(sv.siteId, g.place !== null && sv.date ? `${sv.date} · ${sv.name}` : sv.name)).join('');
+      if (!anyPlace) return rows;
+      const ids = g.surveys.map((sv) => sv.siteId);
+      return `<fieldset class="delete-sites-group" style="border:0;padding:0;margin:8px 0 0;">
+        <legend class="row" style="gap:6px;"><strong>${esc(g.place ?? 'Other sites')}</strong>
+          <button type="button" class="btn btn-xs" data-action="download-sites-select" data-select="${esc(ids.join(' '))}" ${busy ? 'disabled' : ''}>Tick all ${ids.length}</button></legend>
+        ${rows}
+      </fieldset>`;
+    })
+    .join('');
+  return `<details class="settings-block" ${state.downloadSiteIds.size > 1 || (state.downloadSiteIds.size === 1 && !state.downloadSiteIds.has(state.activeSiteId ?? '')) ? 'open' : ''}>
+    <summary><strong>Sites</strong> <span class="field-hint">${state.downloadSiteIds.size} of ${state.sites.length} ticked: tick several to download them together</span></summary>
+    <div class="row" style="gap:6px;margin:6px 0;">
+      <button type="button" class="btn btn-xs" data-action="download-sites-select" data-select="all" ${busy ? 'disabled' : ''}>Tick all sites</button>
+      <button type="button" class="btn btn-xs" data-action="download-sites-select" data-select="open" ${busy ? 'disabled' : ''}>Only the open site</button>
+    </div>
+    ${list}
+  </details>`;
 }
 
 /**

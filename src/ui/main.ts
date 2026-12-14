@@ -16,6 +16,7 @@ import { orderQuadCorners, rectifyPerspective } from '../modules/roiAndRectify.j
 import { sizeCutoffExplanation } from '../modules/sedimentStats.js';
 import {
   buildSiteInputs,
+  computeWorkspaceReports,
   photoCutoffs,
 } from '../modules/siteWorkspace.js';
 import { CanvasViewport } from './canvasViewport.js';
@@ -28,7 +29,15 @@ import { wasmThreadsFor } from '../modules/onnxInference.js';
 import { GUIDE_HIDDEN_KEY, guideInputFrom, guideSteps, renderGuideHtml } from './onboarding.js';
 import { EXPORTED_ONCE_KEY, SKIP_LANDING_KEY, readFlag, readRetentionDaysRaw, writeFlag } from './prefs.js';
 import { parseRetentionDays } from '../modules/retention.js';
-import { buildResultsBundle } from '../modules/resultsBundle.js';
+import {
+  buildMultiSiteResultsBundle,
+  bundledPhotoCount,
+  resultsBundleEntries,
+  type ResultsBundleInput,
+  type SiteBundlePart,
+  zipSiteBundle,
+} from '../modules/resultsBundle.js';
+import { computeComparedSites, type SiteForComparison } from '../modules/siteComparison.js';
 import { renderPrintablePsdSvg } from './charts.js';
 import { markSiteBackedUp, markSiteChanged } from './backup.js';
 import { ScreenWakeLock } from './wakeLock.js';
@@ -51,7 +60,7 @@ import { renderShortcutsModalHtml } from './shortcuts.js';
 import { countFlagged, grainFlags, navGrainsFor } from './grainNav.js';
 import { createWorkspaceActions, getActivePhoto, getActiveSite, STALE_BUILD_MESSAGE } from './workspaceActions.js';
 import { buildPrintableReport } from './reportBuilder.js';
-import { buildCompareReportHtml, compareReportTitle, comparisonStatistics } from './compareReport.js';
+import { buildCompareReportHtml, compareReportTitle, comparisonCsvText, comparisonStatistics } from './compareReport.js';
 import { buildComparisonView } from './comparisonView.js';
 import { APP_SHELL_HTML } from './shellHtml.js';
 import { computeBlurScoreFromBlob, decodeTiffFileToPng, enhanceWithCanvas, rectifyWithCanvas } from './imageCanvas.js';
@@ -872,7 +881,13 @@ function renderAll(state: AppState): void {
         prev.batchRunning !== state.batchRunning ||
         prev.enhancing !== state.enhancing)) ||
     (state.activeModal === 'download-results' &&
-      (prev.downloadIncludeProject !== state.downloadIncludeProject || prev.exportCountedOnly !== state.exportCountedOnly || prev.downloadingResults !== state.downloadingResults)) ||
+      (prev.downloadIncludeProject !== state.downloadIncludeProject ||
+        prev.exportCountedOnly !== state.exportCountedOnly ||
+        prev.downloadingResults !== state.downloadingResults ||
+        prev.downloadSiteIds !== state.downloadSiteIds ||
+        prev.sites !== state.sites ||
+        prev.activeSiteId !== state.activeSiteId ||
+        (state.downloadingResults && prev.statusMessage !== state.statusMessage))) ||
     (state.activeModal === 'export' &&
       (prev.siteReport !== state.siteReport ||
         prev.exportCountedOnly !== state.exportCountedOnly ||
@@ -1315,33 +1330,88 @@ async function buildReport(): Promise<string | null> {
   return html;
 }
 
-/** "Download results": every result file of the open site in one .zip (see resultsBundle.ts). */
-async function downloadResults(includeProject: boolean): Promise<void> {
+/**
+ * "Download results": every result file of the ticked sites in one .zip (see resultsBundle.ts).
+ * One site: its files at the top of the .zip. Several: a folder per site, and the comparison
+ * between them. Sites other than the open one are read from storage without opening them.
+ */
+async function downloadResults(includeProject: boolean, siteIds?: readonly string[]): Promise<void> {
   const st = store.getState();
-  const site = getActiveSite(st);
-  if (!site) return;
+  const ids = siteIds && siteIds.length > 0 ? siteIds : st.activeSiteId !== null ? [st.activeSiteId] : [];
+  const chosen = st.sites.filter((s) => ids.includes(s.siteId));
+  if (chosen.length === 0) return;
   store.setState({ downloadingResults: true, statusMessage: 'Preparing the results download…' });
   try {
-    const reportHtml = st.siteReport ? await buildReport() : null;
-    const { blob, filename } = await buildResultsBundle({
-      site,
-      photos: st.photos,
-      siteInputs: buildSiteInputs(st),
-      siteReport: st.siteReport,
-      siteOptions: st.siteOptions,
-      sizeMetric: st.siteOptions.sizeMetric ?? 'bAxis',
-      psdXAxis: st.psdXAxis,
-      renderPsdSvg: renderPrintablePsdSvg,
-      reportHtml,
-      includeProject,
-      countedGrainsOnly: st.exportCountedOnly,
-    });
+    const now = new Date();
+    const parts: SiteBundlePart[] = [];
+    const skipped: SiteRecord[] = [];
+    const compared: SiteForComparison[] = [];
+    for (const [k, site] of chosen.entries()) {
+      if (chosen.length > 1) store.setState({ statusMessage: `Preparing site ${k + 1} of ${chosen.length}: ${site.name}…` });
+      const cur = store.getState();
+      const isOpen = site.siteId === cur.activeSiteId;
+      const snap = isOpen
+        ? { site, photos: cur.photos, sessions: cur.sessions, siteOptions: cur.siteOptions }
+        : await actions.loadSiteSnapshot(site.siteId);
+      if (!snap) continue;
+      const siteReport = isOpen
+        ? cur.siteReport
+        : computeWorkspaceReports({ photos: snap.photos, sessions: snap.sessions, activePhotoId: null, siteOptions: snap.siteOptions }).siteReport;
+      const siteInputs = buildSiteInputs(snap);
+      const input: ResultsBundleInput = {
+        site: snap.site,
+        photos: snap.photos,
+        siteInputs,
+        siteReport,
+        siteOptions: snap.siteOptions,
+        sizeMetric: snap.siteOptions.sizeMetric ?? 'bAxis',
+        psdXAxis: cur.psdXAxis,
+        renderPsdSvg: renderPrintablePsdSvg,
+        // The printable report of a closed site is built from its own photos, results and settings.
+        reportHtml: siteReport
+          ? await buildPrintableReport({ ...cur, photos: snap.photos, sessions: snap.sessions, siteOptions: snap.siteOptions }, snap.site, siteReport)
+          : null,
+        includeProject,
+        countedGrainsOnly: cur.exportCountedOnly,
+        now,
+      };
+      const photoCount = bundledPhotoCount(input);
+      if (photoCount === 0) {
+        skipped.push(site);
+        continue;
+      }
+      parts.push({ site: snap.site, entries: await resultsBundleEntries(input), photoCount });
+      compared.push({
+        siteId: site.siteId,
+        name: site.name,
+        inputs: siteInputs,
+        ...(site.surveyDate ? { surveyDate: site.surveyDate } : {}),
+        ...(site.place ? { place: site.place } : {}),
+      });
+    }
+    if (parts.length === 0) {
+      store.setState({ statusMessage: 'Nothing to download: the ticked sites have no analysed photos.' });
+      return;
+    }
+    let blob: Blob;
+    let filename: string;
+    if (parts.length === 1) {
+      ({ blob, filename } = await zipSiteBundle(parts[0]!.site, parts[0]!.entries, now));
+    } else {
+      // Between sites: as in the Compare tab, every site with the open site's settings.
+      store.setState({ statusMessage: `Comparing ${parts.length} sites…` });
+      const o = store.getState();
+      const sites = computeComparedSites(compared, o.compareInPixels ? { ...o.siteOptions, unit: 'px' } : o.siteOptions);
+      const comparisonCsv = sites.filter((x) => x.report !== null).length >= 2 ? comparisonCsvText(sites, o) : null;
+      ({ blob, filename } = await buildMultiSiteResultsBundle({ parts, skipped, comparisonCsv, includeProject, now }));
+    }
     triggerBlobDownload(blob, filename);
-    markSiteBackedUp(site.siteId);
+    for (const p of parts) markSiteBackedUp(p.site.siteId);
     renderSidebar(store.getState());
+    const left = skipped.length > 0 ? ` Left out (no analysed photos): ${skipped.map((x) => x.name).join(', ')}.` : '';
     store.setState({
       activeModal: null,
-      statusMessage: `Downloaded ${filename} (${(blob.size / 1e6).toFixed(1)} MB)${includeProject ? ', with the project file' : ': results only; keep your original photos'}.`,
+      statusMessage: `Downloaded ${filename} (${(blob.size / 1e6).toFixed(1)} MB${parts.length > 1 ? `, ${parts.length} sites` : ''})${includeProject ? ', with the project file' : ': results only; keep your original photos'}.${left}`,
     });
   } catch (err) {
     store.setState({ statusMessage: `Could not prepare the download: ${err instanceof Error ? err.message : String(err)}` });

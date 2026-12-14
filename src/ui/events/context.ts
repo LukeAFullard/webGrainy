@@ -64,7 +64,7 @@ export interface EventContext {
     /** Reload once so the page becomes cross-origin isolated (multi-threaded CPU analysis). */
     reloadForIsolation?(): void;
     /** Builds and saves the open site's results .zip (optionally with the project file). */
-    downloadResults?(includeProject: boolean): Promise<void>;
+    downloadResults?(includeProject: boolean, siteIds: readonly string[]): Promise<void>;
     downloadChart(id: string, format: 'svg' | 'png'): Promise<void>;
     download(blob: Blob, filename: string): void;
     /** Opens the printable site report in a new tab (or downloads it if pop-ups are blocked). */

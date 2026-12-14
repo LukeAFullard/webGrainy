@@ -129,6 +129,8 @@ export interface AppState {
   exportCoords: string;
   /** A results download is being prepared. */
   downloadingResults: boolean;
+  /** Sites ticked in the Download results dialog (the open site when it opens). */
+  downloadSiteIds: ReadonlySet<string>;
 
   sites: SiteRecord[];
   activeSiteId: string | null;
@@ -243,6 +245,7 @@ export function createInitialState(): AppState {
     exportFormat: 'geojson',
     exportCoords: 'lonlat',
     downloadingResults: false,
+    downloadSiteIds: new Set(),
 
     sites: [],
     activeSiteId: null,

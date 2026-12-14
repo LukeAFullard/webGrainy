@@ -588,3 +588,39 @@ describe('Delete sites dialog', () => {
     expect(deleteSites).not.toHaveBeenCalled();
   });
 });
+
+describe('Download results dialog: several sites', () => {
+  const sites = ['s1', 's2', 's3'].map(
+    (id, i) => ({ ...site, siteId: id, name: `Reach ${i + 1}`, photoOrder: id === 's3' ? [] : ['p1'], ...(id !== 's1' ? { place: 'Upper' } : {}) }) as SiteRecord,
+  );
+
+  it('opens with the open site ticked, or every site with photos from "All sites…"; ticks follow the controls', () => {
+    const env = setup();
+    const { ctx, store } = env;
+    store.setState({ sites, activeSiteId: 's1', photos: [] });
+    click(el({ 'data-action': 'open-download-results' }), ctx);
+    expect(store.getState().activeModal).toBe('download-results');
+    expect([...store.getState().downloadSiteIds]).toEqual(['s1']);
+    // The open site's photo count comes from the loaded photos (none here), the others from their order.
+    click(el({ 'data-action': 'open-download-results', 'data-sites': 'all' }), ctx);
+    expect([...store.getState().downloadSiteIds]).toEqual(['s2']);
+    routeChange(el({ 'data-download-site-id': 's1' }, { tagName: 'INPUT', type: 'checkbox', checked: true }), ctx);
+    expect([...store.getState().downloadSiteIds].sort()).toEqual(['s1', 's2']);
+    routeChange(el({ 'data-download-site-id': 's2' }, { tagName: 'INPUT', type: 'checkbox', checked: false }), ctx);
+    expect([...store.getState().downloadSiteIds]).toEqual(['s1']);
+    click(el({ 'data-action': 'download-sites-select', 'data-select': 's2 s3' }), ctx);
+    expect([...store.getState().downloadSiteIds].sort()).toEqual(['s1', 's2']);
+    click(el({ 'data-action': 'download-sites-select', 'data-select': 'open' }), ctx);
+    expect([...store.getState().downloadSiteIds]).toEqual(['s1']);
+  });
+
+  it('passes the ticked sites to the download', () => {
+    const env = setup();
+    const { ctx, store } = env;
+    const downloadResults = vi.fn(async () => {});
+    Object.assign((ctx as unknown as { ui: Record<string, unknown> }).ui, { downloadResults });
+    store.setState({ sites, activeSiteId: 's1', downloadSiteIds: new Set(['s1', 's2']), downloadIncludeProject: true });
+    click(el({ 'data-action': 'download-results' }), ctx);
+    expect(downloadResults).toHaveBeenCalledWith(true, ['s1', 's2']);
+  });
+});
