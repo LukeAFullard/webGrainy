@@ -4,9 +4,10 @@
  * time when the sites are ordered by survey date, like-for-like checks, methods and references.
  * Shows exactly what the Compare sites view shows (comparisonView.ts), as one printable page.
  */
-import type { ComparedSite, D50Comparison } from '../modules/siteComparison.js';
+import { comparisonCsv, type ComparedSite, type D50Comparison } from '../modules/siteComparison.js';
+import type { SiteAnalysisOptions } from '../modules/siteAnalysis.js';
 import { adequacyCapNote } from '../modules/siteAdequacy.js';
-import { ACCURACY_NOTICE } from '../modules/provenance.js';
+import { ACCURACY_NOTICE, baseExportMetadata } from '../modules/provenance.js';
 import {
   renderCompareAspectRatioSvg,
   renderComparePsdSvg,
@@ -15,7 +16,7 @@ import {
   renderFabricRoseSvg,
   renderTimeSeriesSvg,
 } from './charts.js';
-import { COMPARED_KEYS, fmtPValue, type ComparisonView, type SiteWithReport } from './comparisonView.js';
+import { buildComparisonView, COMPARED_KEYS, fmtPValue, type ComparisonView, type SiteWithReport } from './comparisonView.js';
 import { esc } from './panels/html.js';
 import { reportDocument } from './report.js';
 
@@ -277,4 +278,19 @@ ${h2('References (please cite)')}
   @media (max-width: 640px) { .figs { grid-template-columns: 1fr; } .roses { grid-template-columns: 1fr 1fr; } }
 </style>`;
   return reportDocument(`${title} — grain-size comparison`, `${title.slice(0, 80)} · grain-size comparison`, body);
+}
+
+/** The comparison as CSV (Compare tab "Export CSV", and sites_comparison.csv in a several-site download). */
+export function comparisonCsvText(
+  sites: readonly ComparedSite[],
+  st: { siteOptions: SiteAnalysisOptions; compareByDate: boolean; compareInPixels: boolean },
+): string {
+  return comparisonCsv(sites, {
+    ...baseExportMetadata(),
+    poolingMode: st.siteOptions.poolingMode,
+    sizeMetric: st.siteOptions.sizeMetric ?? 'bAxis',
+    // The comparison settings, as in the printable comparison report.
+    comparisonSettings: Object.fromEntries(comparisonStatistics(st.siteOptions, buildComparisonView(sites, st.compareByDate, 1), st.compareInPixels)),
+    sites: sites.map((s) => s.name).join('; '),
+  });
 }

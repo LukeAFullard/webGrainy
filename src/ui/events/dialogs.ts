@@ -68,6 +68,20 @@ export const dialogActions: Record<string, ActionHandler> = {
       ctx.store.setState({ deleteSiteIds: new Set([...st.deleteSiteIds, ...ids]) });
     }
   },
+  'download-sites-select': (el, ctx) => {
+    const st = ctx.store.getState();
+    const what = el.dataset['select'] ?? '';
+    // Sites without photos have nothing to download.
+    const hasPhotos = (s: (typeof st.sites)[number]): boolean => (s.siteId === st.activeSiteId ? st.photos.length : s.photoOrder.length) > 0;
+    if (what === 'all') ctx.store.setState({ downloadSiteIds: new Set(st.sites.filter(hasPhotos).map((s) => s.siteId)) });
+    else if (what === 'open') ctx.store.setState({ downloadSiteIds: new Set(st.activeSiteId !== null ? [st.activeSiteId] : []) });
+    else {
+      // A place's surveys (space-separated site ids): tick them all, keeping other ticks.
+      const ids = new Set(what.split(' '));
+      const add = st.sites.filter((s) => ids.has(s.siteId) && hasPhotos(s)).map((s) => s.siteId);
+      ctx.store.setState({ downloadSiteIds: new Set([...st.downloadSiteIds, ...add]) });
+    }
+  },
   'delete-sites-confirm': (_el, ctx) => {
     const st = ctx.store.getState();
     const chosen = st.sites.filter((s) => st.deleteSiteIds.has(s.siteId));
@@ -123,8 +137,16 @@ export function handleDialogClick(target: ElementLike, preventDefault: () => voi
   return false;
 }
 
-/** Ticking a site in the Delete sites dialog; returns true when handled. */
+/** Ticking a site in the Delete sites or Download results dialog; returns true when handled. */
 export function handleDialogChange(target: ElementLike & { checked?: boolean }, ctx: EventContext): boolean {
+  const downloadId = target.dataset['downloadSiteId'];
+  if (downloadId !== undefined) {
+    const next = new Set(ctx.store.getState().downloadSiteIds);
+    if (target.checked) next.add(downloadId);
+    else next.delete(downloadId);
+    ctx.store.setState({ downloadSiteIds: next });
+    return true;
+  }
   const siteId = target.dataset['deleteSiteId'];
   if (siteId === undefined) return false;
   const next = new Set(ctx.store.getState().deleteSiteIds);

@@ -1,10 +1,8 @@
 /** Results panel events: scope, tabs, chart options and downloads, site statistics settings, compare. */
-import { baseExportMetadata, csvBlob } from '../../modules/provenance.js';
+import { csvBlob } from '../../modules/provenance.js';
 import { effectiveRoi } from '../../modules/siteWorkspace.js';
 import { sanitizeSiteOptions, SITE_OPTION_LIMITS } from '../../modules/siteOptions.js';
-import { comparisonCsv } from '../../modules/siteComparison.js';
-import { comparisonStatistics } from '../compareReport.js';
-import { buildComparisonView } from '../comparisonView.js';
+import { comparisonCsvText } from '../compareReport.js';
 import { placeName } from '../../modules/sitePlaces.js';
 import type { DashboardTab } from '../state.js';
 import { getActivePhoto, getActiveSite } from '../workspaceActions.js';
@@ -48,14 +46,7 @@ export const dashboardActions: Record<string, ActionHandler> = {
     const state = ctx.store.getState();
     const cmp = state.comparison;
     if (!cmp || cmp.sites.length === 0) return;
-    const csv = comparisonCsv(cmp.sites, {
-      ...baseExportMetadata(),
-      poolingMode: state.siteOptions.poolingMode,
-      sizeMetric: state.siteOptions.sizeMetric ?? 'bAxis',
-      // The comparison settings, as in the printable comparison report.
-      comparisonSettings: Object.fromEntries(comparisonStatistics(state.siteOptions, buildComparisonView(cmp.sites, state.compareByDate, 1), state.compareInPixels)),
-      sites: cmp.sites.map((s) => s.name).join('; '),
-    });
+    const csv = comparisonCsvText(cmp.sites, state);
     ctx.ui.download(csvBlob(csv), 'site_comparison.csv');
   },
 };

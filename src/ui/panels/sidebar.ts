@@ -124,7 +124,14 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
       ${placeHtml(state)}
       ${surveyDateHtml(state)}
       ${backupLineHtml(state, analysedCount, view.storageInfo)}
-      ${state.sites.length > 1 ? `<button type="button" class="btn btn-sm" style="margin-top:6px;width:100%;" data-action="analyse-all-sites" title="Analyse every photo that is not analysed yet, in all ${state.sites.length} sites" ${state.batchRunning || state.enhancing ? 'disabled' : ''}>Analyse all sites (${state.sites.length})</button>` : ''}
+      ${
+        state.sites.length > 1
+          ? `<div class="row" style="margin-top:6px;gap:6px;">
+              <button type="button" class="btn btn-sm" style="flex:1;" data-action="analyse-all-sites" title="Analyse every photo that is not analysed yet, in all ${state.sites.length} sites" ${state.batchRunning || state.enhancing ? 'disabled' : ''}>Analyse all sites (${state.sites.length})</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-action="open-download-results" data-sites="all" title="Download the results of every site (or the ones you tick) as one .zip: a folder per site, and a comparison between them">Download all sites…</button>
+            </div>`
+          : ''
+      }
     </div>
 
     <div class="panel-section">
@@ -447,7 +454,7 @@ export function backupLineHtml(state: AppState, analysedCount: number, storageIn
   return `<div class="backup-line ${status.needsBackup ? 'needs-backup' : ''}">
     <div class="row" style="justify-content:space-between;gap:6px;">
       <span>${status.needsBackup ? '⚠ ' : ''}Results downloaded: ${esc(status.ago)}${status.needsBackup && status.backedUpAt !== null ? ' (changed since)' : ''}</span>
-      <button type="button" class="btn btn-sm ${status.needsBackup ? 'btn-primary' : ''}" data-action="open-download-results" title="Download every result file of this site as one .zip" ${analysedCount > 0 ? '' : 'disabled'}>Download results…</button>
+      <button type="button" class="btn btn-sm ${status.needsBackup ? 'btn-primary' : ''}" data-action="open-download-results" title="Download every result file of this site (or of several sites) as one .zip" ${analysedCount > 0 ? '' : 'disabled'}>Download results…</button>
     </div>
     ${
       expiresAt !== null

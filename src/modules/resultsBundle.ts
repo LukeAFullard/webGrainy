@@ -1,9 +1,10 @@
 /**
  * "Download results": every result file of a site in one .zip, so users keep their results
  * on their own computer (the browser only keeps sites for a limited time). Reuses the
- * single-file exports, so the files are identical to those downloaded one by one.
+ * single-file exports, so the files are identical to those downloaded one by one. Several
+ * sites go in one .zip with a folder per site (each laid out like a single-site download).
  */
-import { APP_VERSION, BUILD_COMMIT, CITATION_NOTICE, UNOFFICIAL_NOTICE, ACCURACY_NOTICE } from './provenance.js';
+import { APP_VERSION, BUILD_COMMIT, CITATION_NOTICE, UNOFFICIAL_NOTICE, ACCURACY_NOTICE, csvBlob } from './provenance.js';
 import { buildExport, type ExportContext, type ExportKind } from './exports.js';
 import type { PhotoRecord, SiteRecord } from './projectStorage.js';
 import type { SiteAnalysisReport, SitePhotoInput, SiteAnalysisOptions } from './siteAnalysis.js';
@@ -194,7 +195,112 @@ export async function resultsBundleEntries(input: ResultsBundleInput): Promise<Z
 
 /** The site's results as one .zip, and its file name. */
 export async function buildResultsBundle(input: ResultsBundleInput): Promise<{ blob: Blob; filename: string }> {
-  const entries = await resultsBundleEntries(input);
+  return zipSiteBundle(input.site, await resultsBundleEntries(input), input.now);
+}
+
+/** One site's entries (from resultsBundleEntries) as its .zip, and the file name. */
+export async function zipSiteBundle(site: SiteRecord, entries: readonly ZipEntry[], now?: Date): Promise<{ blob: Blob; filename: string }> {
+  const day = (now ?? new Date()).toISOString().slice(0, 10);
+  return { blob: await buildZip(entries, now), filename: `${safe(site.name)}_results_${day}.zip` };
+}
+
+/** One site of a several-site download: its entries, built by resultsBundleEntries. */
+export interface SiteBundlePart {
+  site: SiteRecord;
+  entries: ZipEntry[];
+  /** Analysed photos in the site's folder. */
+  photoCount: number;
+}
+
+export interface MultiSiteBundleInput {
+  parts: readonly SiteBundlePart[];
+  /** Ticked sites left out because they have no analysed photos. */
+  skipped?: readonly SiteRecord[];
+  /** The between-sites comparison (as the Compare tab's CSV), when two or more sites have results. */
+  comparisonCsv?: string | null;
+  includeProject: boolean;
+  now?: Date;
+}
+
+/** Folder per site: its name, with a suffix when two sites share one. */
+function siteFolders(sites: readonly SiteRecord[]): string[] {
+  const used = new Set<string>();
+  return sites.map((site) => {
+    const base = safe(site.name);
+    let dir = base;
+    if (used.has(dir)) dir = `${base}_${safe(site.surveyDate ?? '')}`.replace(/_+$/, '');
+    if (used.has(dir)) dir = `${base}_${safe(site.siteId).slice(-6)}`;
+    for (let k = 2; used.has(dir); k++) dir = `${base}_${k}`;
+    used.add(dir);
+    return dir;
+  });
+}
+
+/** The entries of a several-site .zip (exported for tests): a folder per site and a README. */
+export function multiSiteBundleEntries(input: MultiSiteBundleInput): ZipEntry[] {
+  const now = input.now ?? new Date();
+  const dirs = siteFolders(input.parts.map((p) => p.site));
+  const entries: ZipEntry[] = [];
+  input.parts.forEach((part, i) => {
+    for (const e of part.entries) entries.push({ ...e, name: `${dirs[i]}/${e.name}` });
+  });
+  const lines = input.parts.map((part, i) => {
+    const s = part.site;
+    const extra = [s.place ? `place: ${s.place}` : '', s.surveyDate ? `survey date: ${s.surveyDate}` : ''].filter(Boolean).join(', ');
+    return `${dirs[i]}/\n    ${s.name}${extra ? ` (${extra})` : ''}: ${part.photoCount} analysed photo${part.photoCount === 1 ? '' : 's'}`;
+  });
+  const readme = [
+    `webGrainy results: ${input.parts.length} site${input.parts.length === 1 ? '' : 's'}`,
+    `Downloaded: ${now.toISOString()}`,
+    `webGrainy ${APP_VERSION} (commit ${BUILD_COMMIT})`,
+    '',
+    'One folder per site, laid out like a single-site download: its README.txt describes the files',
+    '(site summary, pooled grains, grain-size curve, printable report, and per-photo grains, summary,',
+    `label mask and outlines${input.includeProject ? ', and the site\'s .webgrainy project file' : ''}). Each site uses its own settings.`,
+    '',
+    'Sites',
+    '-----',
+    ...lines,
+    ...(input.comparisonCsv
+      ? [
+          '',
+          'sites_comparison.csv',
+          '    The sites compared, as in the Compare tab: D16/D50/D84 with confidence intervals per site, and',
+          '    the tests between sites. Every site is recomputed with the settings of the site that was open',
+          '    when downloading, so the comparison is like for like (its metadata rows list them); the site',
+          '    folders keep each site\'s own settings, so small differences from them are expected.',
+        ]
+      : []),
+    ...(input.skipped && input.skipped.length > 0
+      ? ['', `Not included (no analysed photos): ${input.skipped.map((s) => s.name).join('; ')}`]
+      : []),
+    '',
+    input.includeProject
+      ? 'Each site folder holds a .webgrainy project file that reopens the site in webGrainy (Open, in the Site panel).'
+      : 'No project files: these sites cannot be reopened in webGrainy from these files. Keep your original photos.',
+    '',
+    UNOFFICIAL_NOTICE,
+    ACCURACY_NOTICE,
+    CITATION_NOTICE,
+    '',
+  ].join('\n');
+  return [
+    { name: 'README.txt', data: readme },
+    ...(input.comparisonCsv ? [{ name: 'sites_comparison.csv', data: csvBlob(input.comparisonCsv) }] : []),
+    ...entries,
+  ];
+}
+
+/** Several sites' results as one .zip, and its file name. */
+export async function buildMultiSiteResultsBundle(input: MultiSiteBundleInput): Promise<{ blob: Blob; filename: string }> {
   const day = (input.now ?? new Date()).toISOString().slice(0, 10);
-  return { blob: await buildZip(entries, input.now), filename: `${safe(input.site.name)}_results_${day}.zip` };
+  return {
+    blob: await buildZip(multiSiteBundleEntries(input), input.now),
+    filename: `webGrainy_${input.parts.length}_sites_results_${day}.zip`,
+  };
+}
+
+/** How many analysed photos a site's bundle holds (photos with a session). */
+export function bundledPhotoCount(input: Pick<ResultsBundleInput, 'photos' | 'siteInputs'>): number {
+  return input.photos.filter((p) => input.siteInputs.some((i) => i.photoId === p.photoId)).length;
 }

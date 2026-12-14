@@ -467,6 +467,27 @@ export function createWorkspaceActions(deps: WorkspaceDeps) {
   }
 
   /**
+   * A site's photos, stored results and settings, read without opening it (the open site, its
+   * locks and its storage clock are left alone): for downloading several sites at once.
+   */
+  async function loadSiteSnapshot(siteId: string): Promise<{
+    site: SiteRecord;
+    photos: PhotoRecord[];
+    sessions: Map<string, AnalysisSession>;
+    siteOptions: SiteAnalysisOptions;
+  } | null> {
+    const site = store.getState().sites.find((s) => s.siteId === siteId);
+    if (!site) return null;
+    const photos = inPhotoOrder(await storage.listSitePhotos(siteId), site.photoOrder ?? []);
+    const siteOptions = sanitizeSiteOptions(site.options);
+    const sessions = new Map<string, AnalysisSession>();
+    const statuses = new Map<string, 'pending' | 'running' | 'done' | 'error'>();
+    const errors = new Map<string, string>();
+    for (const p of photos) await loadPhotoResult(p, siteOptions, sessions, statuses, errors);
+    return { site, photos, sessions, siteOptions };
+  }
+
+  /**
    * Loads the sites (creating a first one) at start-up. Never throws: if browser storage cannot
    * be opened (private browsing, a storage policy, a full disk, damaged data), says so in
    * `storageOpenError` (shown with a retry button) instead of leaving an empty workspace.
@@ -1432,6 +1453,7 @@ export function createWorkspaceActions(deps: WorkspaceDeps) {
     recomputeReports,
     refreshCapabilities,
     loadSiteData,
+    loadSiteSnapshot,
     refreshFromStorage,
     purgeExpiredSites,
     removeHeldSite,
