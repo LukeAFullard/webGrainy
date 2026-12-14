@@ -11,7 +11,7 @@ import type { AnalysisConfig, AnalysisProvenance, CalibrationResult, ModelId, Mo
 import { MAX_FINE_GRAIN_UPSCALE } from './imagePreprocess.js';
 import { cleanGeoKeys } from './georef.js';
 import { MODEL_FILES } from './modelCache.js';
-import { MAX_MULTI_SCALE_SIDE, MULTI_SCALE_MODES } from './multiScaleFusion.js';
+import { MAX_MULTI_SCALE_SIDE, MULTI_SCALE_MODES, MULTI_SCALE_UPSCALE_METHODS } from './multiScaleFusion.js';
 import { POSTPROCESS_LIMITS, isValidPostProcessValue } from './postprocessCore.js';
 import type { RoiExclusionConfig } from './roiAndRectify.js';
 import type { PhotoEnhancementInfo, PhotoGeoreference, PhotoProcessingStep, SitePhotoMetadata } from './siteTypes.js';
@@ -116,6 +116,20 @@ export function sanitizeProvenance(raw: unknown, effectiveScaleFactor: number): 
       : {}),
     ...(Number.isInteger(raw['multiScaleMaxSide']) && inRange(raw['multiScaleMaxSide'], 1, MAX_MULTI_SCALE_SIDE)
       ? { multiScaleMaxSide: raw['multiScaleMaxSide'] as number }
+      : {}),
+    ...(oneOf(raw['multiScaleUpscale'], MULTI_SCALE_UPSCALE_METHODS) ? { multiScaleUpscale: raw['multiScaleUpscale'] as (typeof MULTI_SCALE_UPSCALE_METHODS)[number] } : {}),
+    ...(isObj(raw['multiScaleUpscaleModel']) &&
+    token(raw['multiScaleUpscaleModel']['modelId'], 64) !== undefined &&
+    token(raw['multiScaleUpscaleModel']['revision'], 64) !== undefined &&
+    typeof raw['multiScaleUpscaleModel']['sha256'] === 'string' &&
+    /^[0-9a-f]{64}$/.test(raw['multiScaleUpscaleModel']['sha256'])
+      ? {
+          multiScaleUpscaleModel: {
+            modelId: token(raw['multiScaleUpscaleModel']['modelId'], 64)!,
+            revision: token(raw['multiScaleUpscaleModel']['revision'], 64)!,
+            sha256: raw['multiScaleUpscaleModel']['sha256'],
+          },
+        }
       : {}),
     ...(inRange(raw['fineGrainUpscale'], 1, MAX_FINE_GRAIN_UPSCALE) && raw['fineGrainUpscale'] > 1 ? { fineGrainUpscale: raw['fineGrainUpscale'] } : {}),
     ...(isObj(decoded) && Number.isInteger(decoded['width']) && Number.isInteger(decoded['height']) && (decoded['width'] as number) > 0 && (decoded['height'] as number) > 0

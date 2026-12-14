@@ -844,3 +844,175 @@ export function photoUpscaleFactor(photo: {
   const sf = photo.metadata?.enhancement?.scaleFactor;
   return typeof sf === 'number' && Number.isFinite(sf) && sf > 0 ? sf : 1;
 }
+
+// ============================================================================
+// PULSE resampling for multi-scale passes (any size between 1× and 2× of the source)
+// ============================================================================
+
+/** Source block side (px) per PULSE run when resampling: bounds memory for large photos. */
+export const PULSE_BLOCK_SIDE = 512;
+/** Context (source px) added around each block so block edges are never in the result. */
+const PULSE_BLOCK_MARGIN = 32;
+
+/** Box-filter average of the source region [x0, x1) × [y0, y1) (fractional edges weighted). */
+function areaSampleInto(
+  src: Uint8ClampedArray,
+  sw: number,
+  sh: number,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  out: Uint8ClampedArray,
+  o: number,
+): void {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let a = 0;
+  let wsum = 0;
+  for (let sy = Math.floor(y0); sy < Math.ceil(y1); sy++) {
+    const wy = Math.min(y1, sy + 1) - Math.max(y0, sy);
+    if (wy <= 0) continue;
+    const row = Math.min(sh - 1, Math.max(0, sy)) * sw;
+    for (let sx = Math.floor(x0); sx < Math.ceil(x1); sx++) {
+      const wx = Math.min(x1, sx + 1) - Math.max(x0, sx);
+      if (wx <= 0) continue;
+      const w = wx * wy;
+      const p = (row + Math.min(sw - 1, Math.max(0, sx))) * 4;
+      r += src[p]! * w;
+      g += src[p + 1]! * w;
+      b += src[p + 2]! * w;
+      a += src[p + 3]! * w;
+      wsum += w;
+    }
+  }
+  const inv = wsum > 0 ? 1 / wsum : 0;
+  out[o] = Math.round(r * inv);
+  out[o + 1] = Math.round(g * inv);
+  out[o + 2] = Math.round(b * inv);
+  out[o + 3] = Math.round(a * inv);
+}
+
+/**
+ * Resamples `rgba` (`width` × `height`) to `targetWidth` × `targetHeight`, each between 1× and
+ * 2× of the source, with PULSE: the source is upscaled 2× in blocks (with context around each
+ * block, cropped off afterwards) and each 2× block is area-averaged down to the target grid.
+ * Exactly 2× gives the PULSE output unchanged. Memory stays bounded by the block size and the
+ * target, never the full 2× image.
+ */
+export async function pulseResampleWithSession(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  targetWidth: number,
+  targetHeight: number,
+  session: EnhanceSessionLike,
+  options?: { signal?: AbortSignal; onProgress?: (ev: EnhanceProgressEvent) => void; blockSide?: number },
+): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
+  if (
+    !(targetWidth >= width && targetHeight >= height && targetWidth <= 2 * width && targetHeight <= 2 * height) ||
+    width < 1 ||
+    height < 1
+  ) {
+    throw new RangeError(`PULSE resampling needs a target between 1× and 2× of ${width}×${height} px (got ${targetWidth}×${targetHeight}).`);
+  }
+  const spec = ENHANCE_MODELS['upscale-2x'];
+  const block = Math.max(64, Math.floor(options?.blockSide ?? PULSE_BLOCK_SIDE));
+  const fx = (2 * width) / targetWidth;
+  const fy = (2 * height) / targetHeight;
+  const out = new Uint8ClampedArray(targetWidth * targetHeight * 4);
+  const nbx = Math.ceil(width / block);
+  const nby = Math.ceil(height / block);
+  let done = 0;
+  for (let by = 0; by < nby; by++) {
+    const by0 = by * block;
+    const by1 = Math.min(height, by0 + block);
+    const ey0 = Math.max(0, by0 - PULSE_BLOCK_MARGIN);
+    const ey1 = Math.min(height, by1 + PULSE_BLOCK_MARGIN);
+    // Target rows owned by this block row (a partition of all target rows).
+    const ty0 = Math.round((by0 * targetHeight) / height);
+    const ty1 = Math.round((by1 * targetHeight) / height);
+    for (let bx = 0; bx < nbx; bx++) {
+      if (options?.signal?.aborted) throw createAbortError();
+      const bx0 = bx * block;
+      const bx1 = Math.min(width, bx0 + block);
+      const ex0 = Math.max(0, bx0 - PULSE_BLOCK_MARGIN);
+      const ex1 = Math.min(width, bx1 + PULSE_BLOCK_MARGIN);
+      const ew = ex1 - ex0;
+      const eh = ey1 - ey0;
+      const crop = new Uint8ClampedArray(ew * eh * 4);
+      for (let y = 0; y < eh; y++) {
+        const s = ((ey0 + y) * width + ex0) * 4;
+        crop.set(rgba.subarray(s, s + ew * 4), y * ew * 4);
+      }
+      const up = await runTiledImageEnhancement(crop, ew, eh, spec, session, options?.signal ? { signal: options.signal } : undefined);
+      const tx0 = Math.round((bx0 * targetWidth) / width);
+      const tx1 = Math.round((bx1 * targetWidth) / width);
+      // 2× coordinates of the target pixel's footprint, relative to the block's 2× output.
+      for (let ty = ty0; ty < ty1; ty++) {
+        const y0 = ty * fy - 2 * ey0;
+        const y1 = (ty + 1) * fy - 2 * ey0;
+        for (let tx = tx0; tx < tx1; tx++) {
+          areaSampleInto(up.data, up.width, up.height, tx * fx - 2 * ex0, (tx + 1) * fx - 2 * ex0, y0, y1, out, (ty * targetWidth + tx) * 4);
+        }
+      }
+      done++;
+      options?.onProgress?.({ phase: 'tile', message: `Upscaling with PULSE: block ${done} of ${nbx * nby}`, fraction: done / (nbx * nby) });
+    }
+  }
+  return { data: out, width: targetWidth, height: targetHeight };
+}
+
+/** A PULSE session kept open for several resampling runs (release it when done). */
+export interface PulseUpscaler {
+  /** See pulseResampleWithSession. */
+  resample(
+    rgba: Uint8ClampedArray,
+    width: number,
+    height: number,
+    targetWidth: number,
+    targetHeight: number,
+    options?: { signal?: AbortSignal; onProgress?: (ev: EnhanceProgressEvent) => void },
+  ): Promise<{ data: Uint8ClampedArray; width: number; height: number }>;
+  release(): Promise<void>;
+}
+
+/**
+ * Opens PULSE once (cached download, SHA-256 checked) for multi-scale passes. Runs on WebGPU
+ * when available; a WebGPU failure retries the run on the CPU (WASM), as the 2× Upscale tool does.
+ */
+export async function openPulseUpscaler(options?: {
+  sessionOptions?: SessionCreateOptions;
+  sessionFactory?: (bytes: ArrayBuffer, spec: EnhanceModelSpec) => Promise<EnhanceSessionLike>;
+  onProgress?: (ev: EnhanceProgressEvent) => void;
+  signal?: AbortSignal;
+}): Promise<PulseUpscaler> {
+  const spec = ENHANCE_MODELS['upscale-2x'];
+  const bytes = await getEnhanceModelBytes('upscale-2x', options?.onProgress, options?.signal);
+  let session: EnhanceSessionLike;
+  let onWebGpu = false;
+  if (options?.sessionFactory) {
+    session = await options.sessionFactory(bytes, spec);
+  } else {
+    const created = await createInferenceSession(bytes, options?.sessionOptions ?? {});
+    session = created.session;
+    onWebGpu = created.executionProvider === 'webgpu';
+  }
+  return {
+    async resample(rgba, width, height, targetWidth, targetHeight, runOptions) {
+      try {
+        return await pulseResampleWithSession(rgba, width, height, targetWidth, targetHeight, session, runOptions);
+      } catch (err) {
+        if (!onWebGpu || runOptions?.signal?.aborted || err instanceof RangeError) throw err;
+        await session.release?.().catch(() => undefined);
+        onWebGpu = false;
+        session = (await createInferenceSession(bytes, { ...(options?.sessionOptions ?? {}), forceWasm: true })).session;
+        return pulseResampleWithSession(rgba, width, height, targetWidth, targetHeight, session, runOptions);
+      }
+    },
+    async release() {
+      await session.release?.().catch(() => undefined);
+    },
+  };
+}

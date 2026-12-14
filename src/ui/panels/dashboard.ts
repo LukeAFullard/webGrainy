@@ -400,7 +400,9 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
               : '';
           const capText =
             prov.multiScaleMaxSide !== undefined && prov.multiScaleMaxSide > SAFE_MULTI_SCALE_SIDE ? ` · max pass ${prov.multiScaleMaxSide} px` : '';
-          return `<div class="basis-banner">Multi-scale (${esc(scalesText)}${esc(capText)}${esc(cutoffText)})</div>`;
+          const upText =
+            prov.multiScaleUpscale === 'pulse' ? ' · PULSE upscaling' : prov.multiScaleUpscale === 'pulse-bilinear' ? ' · PULSE 2× then bilinear' : '';
+          return `<div class="basis-banner">Multi-scale (${esc(scalesText)}${esc(capText)}${esc(upText)}${esc(cutoffText)})</div>`;
         }
         const hint = activeSession.getFineGrainHint();
         if (hint.enlarged !== null) {

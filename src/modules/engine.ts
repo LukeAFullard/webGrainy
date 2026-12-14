@@ -14,6 +14,7 @@ import type {
   ModelId,
   ModelKind,
   MultiScaleMode,
+  MultiScaleUpscale,
   PostProcessOptions,
   PostProcessResult,
   RegionNeedTest,
@@ -30,8 +31,10 @@ import {
   levelBorderMarginPx,
   multiScaleSideCap,
   planMultiScaleLevels,
+  planUpscaleSteps,
   type MultiScaleLevelResult,
 } from './multiScaleFusion.js';
+import { ENHANCE_MODELS, openPulseUpscaler, type EnhanceProgressEvent, type PulseUpscaler } from './imageEnhance.js';
 import {
   getCachedModels,
   getLastCacheWriteError,
@@ -43,6 +46,7 @@ import {
 import {
   applyCLAHE,
   prepareWorkingImage,
+  resizeRgbaBilinear,
   upscaleWorkingImage,
   MAX_FINE_GRAIN_UPSCALE,
   isMobileDevice,
@@ -80,6 +84,14 @@ export interface ImageGrainsEngineOptions {
   useWorker?: boolean;
   modelDownloadOptions?: ModelDownloadOptions;
   sessionCreateOptions?: SessionCreateOptions;
+  /**
+   * Opens the PULSE upscaler for multi-scale passes with a PULSE `multiScaleUpscale` (default:
+   * openPulseUpscaler with `sessionCreateOptions`). Injected in tests.
+   */
+  pulseUpscalerFactory?: (options: {
+    signal?: AbortSignal;
+    onProgress?: (ev: EnhanceProgressEvent) => void;
+  }) => Promise<PulseUpscaler>;
 }
 
 
@@ -441,6 +453,7 @@ export class ImageGrainsEngine {
     let multiScaleUsed: Exclude<MultiScaleMode, 'off'> | undefined;
     let multiScaleScales: number[] | undefined;
     let multiScaleMaxSide: number | undefined;
+    let multiScaleUpscale: MultiScaleUpscale | undefined;
 
     const plannedLevels =
       multiScaleMode !== 'off'
@@ -478,99 +491,155 @@ export class ImageGrainsEngine {
       let coarsestRoiTiling: { tiling: TileSkipRecord; width: number; height: number } | undefined;
       let finestWorkingImage: WorkingImageResult | undefined;
 
-      for (let i = 0; i < plannedLevels.length; i++) {
-        const level = plannedLevels[i]!;
-        throwIfAborted(signal);
-
-        const levelWi = buildScaleWorkingImage(
-          preImg.data,
-          preImg.width,
-          preImg.height,
-          origWidth,
-          origHeight,
-          level,
-        );
-        const scaleMeta = {
-          scaleIndex: i + 1,
-          scaleTotal: plannedLevels.length,
-          scaleLabel: level.label,
-        };
-        emit('inference', {
-          model: selectedModel,
-          modelId,
-          width: levelWi.width,
-          height: levelWi.height,
-          scaleFactor: levelWi.effectiveScaleFactor,
-          ...scaleMeta,
-        });
-
-        let needRegion: RegionNeedTest | null =
-          config?.inferenceRoi !== undefined
-            ? buildRegionNeedTest(
-                levelWi.width,
-                levelWi.height,
-                levelWi.effectiveScaleFactor,
-                config.inferenceRoi,
-              )
-            : null;
-        // Skip finer-scale tiles lying strictly inside already-protected coarse cobbles.
-        for (const prev of levelResults) {
-          needRegion = buildProtectedCobbleTileTest(
-            prev.masks,
-            prev.width,
-            prev.height,
-            prev.grains,
-            levelWi.width,
-            levelWi.height,
-            selectedModel,
-            needRegion,
+      // Passes larger than the photo: bilinear, or PULSE (multiScaleUpscale). PULSE results are
+      // kept for this photo, so a 4× pass reuses the first step of the 2× pass when they match.
+      const upscaleMethod: MultiScaleUpscale = config?.multiScaleUpscale ?? 'bilinear';
+      let pulse: PulseUpscaler | null = null;
+      let pulseUsed = false;
+      const pulseCache = new Map<string, ImageBufferLike>();
+      const openPulse = async (meta: Record<string, unknown>): Promise<PulseUpscaler> => {
+        if (pulse !== null) return pulse;
+        const onProgress = (ev: EnhanceProgressEvent): void => emit('upscale', { message: ev.message, fraction: ev.fraction, ...meta });
+        try {
+          pulse = this.options.pulseUpscalerFactory
+            ? await this.options.pulseUpscalerFactory({ ...(signal ? { signal } : {}), onProgress })
+            : await openPulseUpscaler({ ...(this.options.sessionCreateOptions ? { sessionOptions: this.options.sessionCreateOptions } : {}), ...(signal ? { signal } : {}), onProgress });
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          const msg = err instanceof Error ? err.message : String(err);
+          throw new Error(
+            `PULSE upscaling of the multi-scale passes needs the PULSE model, which could not be loaded (${msg}). ` +
+              'Choose "Bilinear" under Upscaled passes, or connect to the internet once so it can download (1.4 MB).',
           );
         }
+        return pulse;
+      };
+      const levelPixels = async (level: (typeof plannedLevels)[number], meta: Record<string, unknown>): Promise<Uint8ClampedArray | null> => {
+        const steps = planUpscaleSteps(preImg.width, preImg.height, level.width, level.height, upscaleMethod);
+        if (steps.length === 0) return null;
+        let img: ImageBufferLike = preImg;
+        let key = '';
+        for (const step of steps) {
+          key += `${step.kind}:${step.width}x${step.height};`;
+          const cached = pulseCache.get(key);
+          if (cached !== undefined) {
+            img = cached;
+            continue;
+          }
+          throwIfAborted(signal);
+          if (step.kind === 'pulse') {
+            const up = await (await openPulse(meta)).resample(img.data, img.width, img.height, step.width, step.height, {
+              ...(signal ? { signal } : {}),
+              onProgress: (ev) => emit('upscale', { message: ev.message, fraction: ev.fraction, ...meta }),
+            });
+            pulseUsed = true;
+            img = up;
+          } else {
+            img = { data: resizeRgbaBilinear(img.data, img.width, img.height, step.width, step.height), width: step.width, height: step.height };
+          }
+          pulseCache.set(key, img);
+        }
+        return img.data;
+      };
 
-        const inferenceOut = await runInferenceWithFallback(levelWi, needRegion, scaleMeta);
-        throwIfAborted(signal);
+      try {
+        for (let i = 0; i < plannedLevels.length; i++) {
+          const level = plannedLevels[i]!;
+          throwIfAborted(signal);
 
-        if (i === 0 && config?.inferenceRoi !== undefined && inferenceOut.tiling !== undefined) {
-          coarsestRoiTiling = {
-            tiling: inferenceOut.tiling,
+          const scaleMeta = {
+            scaleIndex: i + 1,
+            scaleTotal: plannedLevels.length,
+            scaleLabel: level.label,
+          };
+          const upscaled = await levelPixels(level, scaleMeta);
+          const levelWi =
+            upscaled !== null
+              ? buildScaleWorkingImage(upscaled, level.width, level.height, origWidth, origHeight, level)
+              : buildScaleWorkingImage(preImg.data, preImg.width, preImg.height, origWidth, origHeight, level);
+          emit('inference', {
+            model: selectedModel,
+            modelId,
             width: levelWi.width,
             height: levelWi.height,
+            scaleFactor: levelWi.effectiveScaleFactor,
+            ...scaleMeta,
+          });
+
+          let needRegion: RegionNeedTest | null =
+            config?.inferenceRoi !== undefined
+              ? buildRegionNeedTest(
+                  levelWi.width,
+                  levelWi.height,
+                  levelWi.effectiveScaleFactor,
+                  config.inferenceRoi,
+                )
+              : null;
+          // Skip finer-scale tiles lying strictly inside already-protected coarse cobbles.
+          for (const prev of levelResults) {
+            needRegion = buildProtectedCobbleTileTest(
+              prev.masks,
+              prev.width,
+              prev.height,
+              prev.grains,
+              levelWi.width,
+              levelWi.height,
+              selectedModel,
+              needRegion,
+            );
+          }
+
+          const inferenceOut = await runInferenceWithFallback(levelWi, needRegion, scaleMeta);
+          throwIfAborted(signal);
+
+          if (i === 0 && config?.inferenceRoi !== undefined && inferenceOut.tiling !== undefined) {
+            coarsestRoiTiling = {
+              tiling: inferenceOut.tiling,
+              width: levelWi.width,
+              height: levelWi.height,
+            };
+          }
+
+          emit('postprocess', {
+            width: inferenceOut.width,
+            height: inferenceOut.height,
+            ...scaleMeta,
+          });
+
+          const levelBorderMargin = levelBorderMarginPx(baseBorderMargin, level);
+          const levelPpOpts: PostProcessOptions = {
+            ...config?.postProcess,
+            excludeBorderMargin: levelBorderMargin,
           };
+          const ppLevel = await this.runPostprocess(
+            inferenceOut,
+            levelPpOpts,
+            signal,
+            (stage, percent) => emit('postprocess', { stage, percent, ...scaleMeta }),
+          );
+          throwIfAborted(signal);
+
+          levelResults.push({
+            scaleMultiplier: level.scaleMultiplier,
+            effectiveScaleFactor: level.effectiveScaleFactor,
+            width: ppLevel.width,
+            height: ppLevel.height,
+            masks: ppLevel.masks,
+            grains: ppLevel.grains,
+            ...(ppLevel.grainQcErrors !== undefined ? { qcErrors: ppLevel.grainQcErrors } : {}),
+          });
+
+          if (i === plannedLevels.length - 1) {
+            finestWorkingImage = levelWi;
+            finalBorderMargin = levelBorderMargin;
+          }
         }
-
-        emit('postprocess', {
-          width: inferenceOut.width,
-          height: inferenceOut.height,
-          ...scaleMeta,
-        });
-
-        const levelBorderMargin = levelBorderMarginPx(baseBorderMargin, level);
-        const levelPpOpts: PostProcessOptions = {
-          ...config?.postProcess,
-          excludeBorderMargin: levelBorderMargin,
-        };
-        const ppLevel = await this.runPostprocess(
-          inferenceOut,
-          levelPpOpts,
-          signal,
-          (stage, percent) => emit('postprocess', { stage, percent, ...scaleMeta }),
-        );
-        throwIfAborted(signal);
-
-        levelResults.push({
-          scaleMultiplier: level.scaleMultiplier,
-          effectiveScaleFactor: level.effectiveScaleFactor,
-          width: ppLevel.width,
-          height: ppLevel.height,
-          masks: ppLevel.masks,
-          grains: ppLevel.grains,
-          ...(ppLevel.grainQcErrors !== undefined ? { qcErrors: ppLevel.grainQcErrors } : {}),
-        });
-
-        if (i === plannedLevels.length - 1) {
-          finestWorkingImage = levelWi;
-          finalBorderMargin = levelBorderMargin;
-        }
+      } finally {
+        pulseCache.clear();
+        if (pulse !== null) await (pulse as PulseUpscaler).release();
+      }
+      if (plannedLevels.some((l) => l.width > preImg.width || l.height > preImg.height)) {
+        multiScaleUpscale = pulseUsed ? upscaleMethod : 'bilinear';
       }
 
       emit('postprocess', { stage: 'multi-scale-fusion', percent: 95 });
@@ -680,6 +749,16 @@ export class ImageGrainsEngine {
         ...(multiScaleUsed !== undefined ? { multiScale: multiScaleUsed } : {}),
         ...(multiScaleScales !== undefined ? { multiScaleScales } : {}),
         ...(multiScaleMaxSide !== undefined ? { multiScaleMaxSide } : {}),
+        ...(multiScaleUpscale !== undefined ? { multiScaleUpscale } : {}),
+        ...(multiScaleUpscale === 'pulse' || multiScaleUpscale === 'pulse-bilinear'
+          ? {
+              multiScaleUpscaleModel: {
+                modelId: ENHANCE_MODELS['upscale-2x'].modelId,
+                revision: ENHANCE_MODELS['upscale-2x'].revision,
+                sha256: ENHANCE_MODELS['upscale-2x'].sha256,
+              },
+            }
+          : {}),
         ...(fineGrainUpscale !== undefined ? { fineGrainUpscale } : {}),
         ...(decodedSmaller ? { decodedSize: { width: rawImg.width, height: rawImg.height } } : {}),
         effectiveScaleFactor: workingImage.effectiveScaleFactor,

@@ -15,6 +15,7 @@ import type {
   GrainMorphometrics,
   ModelKind,
   MultiScaleMode,
+  MultiScaleUpscale,
   RegionNeedTest,
   ScaleMode,
   WorkingImageResult,
@@ -91,6 +92,63 @@ export function multiScaleSideCap(mode: Exclude<MultiScaleMode, 'off'>, override
   const requested =
     override !== undefined && Number.isFinite(override) && override > 0 ? Math.round(override) : DEFAULT_MULTI_SCALE_MAX_SIDE[mode];
   return Math.min(MAX_MULTI_SCALE_SIDE, requested);
+}
+
+/** Ways to make passes larger than the photo, in the order the app offers them (default first). */
+export const MULTI_SCALE_UPSCALE_METHODS: readonly MultiScaleUpscale[] = ['bilinear', 'pulse', 'pulse-bilinear'];
+
+/**
+ * PULSE makes a pass only when it is more than this many times the photo's own pixels (per
+ * side). Smaller enlargements are bilinear: the difference is slight, and PULSE would run over
+ * the whole photo for it (e.g. a 4096 px pass of a 4000 px photo).
+ */
+export const PULSE_MIN_UPSCALE = 1.25;
+
+/** True if the mode has passes finer than 1× (where the upscaling method can matter). */
+export function multiScaleModeUpscales(mode: MultiScaleMode): boolean {
+  return mode !== 'off' && isMultiScaleMode(mode) && MULTI_SCALE_LADDERS[mode].fine.length > 0;
+}
+
+export interface UpscaleStep {
+  kind: 'pulse' | 'bilinear';
+  width: number;
+  height: number;
+}
+
+/**
+ * Steps that make a `targetWidth` × `targetHeight` pass from a `sourceWidth` × `sourceHeight`
+ * photo with `method`, each from the previous result; empty when the ordinary resampling
+ * (buildScaleWorkingImage) is used: bilinear, a pass no larger than PULSE_MIN_UPSCALE × the
+ * photo, or a smaller pass. A PULSE step goes to any size between 1× and 2× of its input:
+ * - up to 2×: one PULSE step to the target;
+ * - 'pulse-bilinear' beyond 2×: PULSE to exactly 2×, then bilinear to the target;
+ * - 'pulse' beyond 2×: PULSE to half the target (recursively), then PULSE 2× to the target
+ *   (so 4× is PULSE twice).
+ */
+export function planUpscaleSteps(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  method: MultiScaleUpscale,
+): UpscaleStep[] {
+  if (method === 'bilinear') return [];
+  if (targetWidth <= sourceWidth * PULSE_MIN_UPSCALE && targetHeight <= sourceHeight * PULSE_MIN_UPSCALE) return [];
+  if (targetWidth < sourceWidth || targetHeight < sourceHeight) return [];
+  const steps = (tw: number, th: number): UpscaleStep[] => {
+    if (tw === sourceWidth && th === sourceHeight) return [];
+    if (tw <= 2 * sourceWidth && th <= 2 * sourceHeight) return [{ kind: 'pulse', width: tw, height: th }];
+    if (method === 'pulse-bilinear') {
+      return [
+        { kind: 'pulse', width: 2 * sourceWidth, height: 2 * sourceHeight },
+        { kind: 'bilinear', width: tw, height: th },
+      ];
+    }
+    const mw = Math.max(sourceWidth, Math.ceil(tw / 2));
+    const mh = Math.max(sourceHeight, Math.ceil(th / 2));
+    return [...steps(mw, mh), { kind: 'pulse', width: tw, height: th }];
+  };
+  return steps(targetWidth, targetHeight);
 }
 
 /** True if `value` is a multi-scale mode name (including 'off'). */

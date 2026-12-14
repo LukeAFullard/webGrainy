@@ -33,6 +33,13 @@ export type ScaleMode = 'auto' | '1.0x' | '0.5x' | '0.25x';
  */
 export type MultiScaleMode = 'off' | '1x-2x' | '1x-2x-4x' | '0.5x-1x' | '0.25x-0.5x-1x' | '0.5x-1x-2x' | '0.5x-1x-2x-4x';
 
+/**
+ * How multi-scale passes larger than the photo's own pixels are made: 'bilinear' interpolation
+ * (default, the only upscaling benchmarked), 'pulse' (PULSE 2× AI upscaling, run again for
+ * passes beyond 2×) or 'pulse-bilinear' (PULSE 2× once, then bilinear for the rest).
+ */
+export type MultiScaleUpscale = 'bilinear' | 'pulse' | 'pulse-bilinear';
+
 export type ExecutionProvider = 'webgpu' | 'wasm';
 
 export interface DownloadProgress {
@@ -311,6 +318,11 @@ export interface AnalysisConfig {
    */
   multiScaleMaxSide?: number;
   /**
+   * How multi-scale passes larger than the photo are made (default 'bilinear'; see
+   * MultiScaleUpscale). PULSE is used only for passes more than PULSE_MIN_UPSCALE × the photo.
+   */
+  multiScaleUpscale?: MultiScaleUpscale;
+  /**
    * Enlarge the working image by this factor before inference (e.g. 1.5). In testing this
    * helped U-Net on fine gravel (working median b-axis < 20 px); see validation/preprocessing.
    */
@@ -355,6 +367,13 @@ export interface AnalysisProvenance {
   multiScaleScales?: number[];
   /** "Max pass size" (px) the multi-scale run was planned with (recorded with multiScale). */
   multiScaleMaxSide?: number;
+  /**
+   * How passes larger than the photo were made (recorded when a pass was larger): 'bilinear',
+   * or a PULSE method when PULSE made at least one pass.
+   */
+  multiScaleUpscale?: MultiScaleUpscale;
+  /** The PULSE weights used (with a PULSE multiScaleUpscale). */
+  multiScaleUpscaleModel?: { modelId: string; revision: string; sha256: string };
   /** Working image enlarged by this factor for fine gravel (U-Net), if any. */
   fineGrainUpscale?: number;
   /** Size the photo was decoded at when it was larger than MAX_DECODE_PIXELS. */

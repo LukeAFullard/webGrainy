@@ -91,6 +91,12 @@ results:
 - **2× upscale (PULSE model)** and **deblur (Richardson–Lucy)**: optional enhancement of
   small or soft photos. Use with care: they create or sharpen detail, and the result depends
   on the enhancement model.
+  Multi-scale analysis can also use PULSE (Analysis settings → Upscaled passes) for passes
+  larger than the photo's own pixels, instead of bilinear interpolation: PULSE 2× (run again
+  for passes beyond 2×), or PULSE 2× then bilinear. Each pass is made at its own size, and
+  passes up to 1.25× the photo stay bilinear. The photo, its scale and its ROI are unchanged.
+  Only bilinear upscaling has been benchmarked; the method and PULSE weights are recorded with
+  each analysis.
 
 ---
 

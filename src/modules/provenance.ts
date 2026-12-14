@@ -45,6 +45,8 @@ export function buildAnalysisProvenance(params: {
   multiScale?: AnalysisProvenance['multiScale'];
   multiScaleScales?: number[];
   multiScaleMaxSide?: number;
+  multiScaleUpscale?: AnalysisProvenance['multiScaleUpscale'];
+  multiScaleUpscaleModel?: AnalysisProvenance['multiScaleUpscaleModel'];
   fineGrainUpscale?: number;
   decodedSize?: { width: number; height: number };
   effectiveScaleFactor?: number;
@@ -71,6 +73,8 @@ export function buildAnalysisProvenance(params: {
       ? { multiScaleScales: [...params.multiScaleScales] }
       : {}),
     ...(params.multiScaleMaxSide !== undefined ? { multiScaleMaxSide: params.multiScaleMaxSide } : {}),
+    ...(params.multiScaleUpscale !== undefined ? { multiScaleUpscale: params.multiScaleUpscale } : {}),
+    ...(params.multiScaleUpscaleModel !== undefined ? { multiScaleUpscaleModel: { ...params.multiScaleUpscaleModel } } : {}),
     ...(params.fineGrainUpscale !== undefined ? { fineGrainUpscale: params.fineGrainUpscale } : {}),
     ...(params.decodedSize !== undefined ? { decodedSize: { ...params.decodedSize } } : {}),
     ...(params.effectiveScaleFactor !== undefined
