@@ -2,6 +2,7 @@
  * Pooling photos into one site sample: per-grain sizes, weights per pooling mode, virtual Wolman grid hits, Wentworth classes.
  * Split out of siteAnalysis.ts, which re-exports the public parts.
  */
+import type { BedCover } from './bedCover.js';
 import type { GrainMorphometrics, PsdPercentiles, SizeMetric, WentworthProportions } from '../types/index.js';
 import type { AnalysisSession } from './pipelineController.js';
 import type { ValidBedMask } from './roiAndRectify.js';
@@ -56,6 +57,8 @@ export interface PreparedPhoto {
   sampledBedAreaMm2?: number;
   clastPackingPct: number;
   exposedMatrixPct: number;
+  /** Analysed area split between counted grains, grains below the cutoff, other grains and no grain. */
+  bedCover?: BedCover;
   gridGrainHits: number;
   gridMatrixHits: number;
   gridSubCutoffHits: number;

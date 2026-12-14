@@ -176,6 +176,7 @@ export function buildPerPhotoBreakdown(
         : {}),
       clastPackingPct: p.clastPackingPct,
       exposedMatrixPct: p.exposedMatrixPct,
+      ...(p.bedCover !== undefined ? { bedCover: p.bedCover } : {}),
       gridGrainHits: p.gridGrainHits,
       gridMatrixHits: p.gridMatrixHits,
       gridSubCutoffHits: p.gridSubCutoffHits,

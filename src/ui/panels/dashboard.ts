@@ -1,5 +1,6 @@
 /** Results panel (This photo / Whole site): summary, settings, PSD, adequacy, shape and fabric tabs. */
 import { SAFE_MULTI_SCALE_SIDE } from '../../modules/multiScaleFusion.js';
+import { renderBedCoverHtml } from './bedCoverHtml.js';
 import { computeFabricRoseStats } from '../../modules/morphometricsExt.js';
 import { aspectRatioCounts, sizeHistogramFromWentworth } from '../../modules/histograms.js';
 import { computeEffectiveDetectionLimit, getPhotoQualityWarnings } from '../../modules/photoQuality.js';
@@ -236,6 +237,7 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
             </div>`
           : ''
       }
+      ${renderBedCoverHtml(isSite ? report?.bedCover : single?.bedCover, isSite ? 'site' : 'photo')}
       ${(() => {
         const x = isSite ? report?.extra ?? null : single?.extra ?? null;
         if (!x || x.n === 0) return '';
@@ -299,14 +301,8 @@ export function renderDashboardHtml(state: AppState, view: DashboardView): strin
       ? activeSession.getExtendedStatsGrains(activeMetric, cutoffs).map((g) => g.aspectRatio)
       : [];
     const arCounts = siteShape ? siteShape.aspectRatioCounts : aspectRatioCounts(ratios, 10);
-    const packingInfo = !isSite && activeSession ? activeSession.getRoiFilterResult() : null;
 
     tabContent = `
-      ${
-        packingInfo
-          ? `<div class="basis-banner" style="margin-top:8px;">Clast packing: ${packingInfo.clastPackingPct.toFixed(1)}% · Exposed matrix: ${packingInfo.exposedMatrixPct.toFixed(1)}% (inside the ROI)</div>`
-          : ''
-      }
       ${chartBox('aspect-ratio', 'Aspect ratio (b/a) distribution', (light) => renderAspectRatioHistogramSvg(arCounts, light), lightTheme)}
       <p class="field-hint">${isSite ? `Grain shape of the whole site (every counted grain once, n = ${siteShape?.n ?? 0}).` : 'Grain shape for this photo.'} The size distribution is on the PSD tab.</p>
     `;

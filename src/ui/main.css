@@ -1343,6 +1343,33 @@ details.settings-block > summary {
   font-size: 1.05rem;
 }
 
+/* Bed cover (share of the analysed area) */
+.bed-cover {
+  margin-top: 8px;
+  font-size: 0.75rem;
+}
+.bed-cover-bar {
+  display: flex;
+  height: 12px;
+  margin-top: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: transparent;
+}
+.bed-cover-bar > span {
+  display: block;
+  height: 100%;
+}
+.bed-cover-swatch {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 6px;
+  border: 1px solid var(--border-strong);
+  vertical-align: -0.05em;
+}
+
 /* More statistics table */
 .stats-table {
   width: 100%;

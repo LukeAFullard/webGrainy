@@ -19,6 +19,7 @@ import { detectionLimitPx, effectiveMinBaxisPx } from './grainSize.js';
 import { DEFAULT_SITE_OPTIONS } from './siteOptions.js';
 export { grainStatsWeight } from './siteStatsWeights.js';
 import { aspectRatioCounts } from './histograms.js';
+import { computeBedCover, poolBedCover } from './bedCover.js';
 import { median, getStatisticalBasisLabel, type PreparedGrain, type PreparedPhoto, computeVirtualWolmanHits, buildPooledArrays, getGrainSize, computeSiteWentworth, siteCutoffReason } from './sitePooling.js';
 import { type SitePhotoInput, type SiteAnalysisOptions, type SiteAnalysisReport, SITE_BIBLIOGRAPHIC_CITATIONS } from './siteTypes.js';
 import { calibrateSiteInterval, computeBinomialCi, runBootstrap, computeJackknife, computeConvergence, MIN_PHOTOS_FOR_RELIABLE_CI } from './siteUncertainty.js';
@@ -148,6 +149,8 @@ export function analyzeSite(
     const borderFiltered = filterBorderGrains(res.grains, excludeBorder);
 
     let preCutoffGrains: GrainMorphometrics[];
+    /** Grains inside the ROI (all grains without one), before the border rule. */
+    let inRoiGrains: readonly GrainMorphometrics[];
     let validBedMask: ValidBedMask;
     let sampledBedAreaPx: number;
     let sampledBedAreaMm2: number | undefined;
@@ -169,6 +172,7 @@ export function analyzeSite(
       );
       const kept = new Set(borderFiltered.map((g) => g.id));
       preCutoffGrains = roiRes.includedGrains.filter((g) => kept.has(g.id));
+      inRoiGrains = roiRes.includedGrains;
       validBedMask = roiRes.validBedMask;
       sampledBedAreaPx = roiRes.sampledBedAreaPx;
       sampledBedAreaMm2 = roiRes.sampledBedAreaMm2;
@@ -176,6 +180,7 @@ export function analyzeSite(
       exposedMatrixPct = roiRes.exposedMatrixPct;
     } else {
       preCutoffGrains = borderFiltered;
+      inRoiGrains = res.grains;
       validBedMask = buildValidBedMask(res.width, res.height, sWork, {
         exclusionPolygons: [],
         exclusionStrokes: [],
@@ -211,6 +216,20 @@ export function analyzeSite(
       }
       postCutoffGrains.push(g);
     }
+
+    // Bed cover, pixel by pixel on the analysed area, with this site's cutoffs.
+    const keptIds = new Set(borderFiltered.map((g) => g.id));
+    const bedCover = computeBedCover(
+      res.masks,
+      res.width,
+      res.height,
+      validBedMask.valid,
+      new Set(postCutoffGrains.map((g) => g.id)),
+      subCutoffGrainIds,
+      new Set(inRoiGrains.filter((g) => !keptIds.has(g.id)).map((g) => g.id)),
+      sWork,
+      mmPerPx,
+    );
 
     excludedTruncationCount += photoTruncCount;
     excludedTruncationAreaMm2 += photoTruncAreaMm2;
@@ -262,6 +281,7 @@ export function analyzeSite(
       ...(sampledBedAreaMm2 !== undefined ? { sampledBedAreaMm2 } : {}),
       clastPackingPct,
       exposedMatrixPct,
+      bedCover,
       gridGrainHits,
       gridMatrixHits,
       gridSubCutoffHits,
@@ -450,6 +470,7 @@ export function analyzeSite(
       outlierPhotos,
     },
     perPhoto,
+    bedCover: poolBedCover(preparedPhotos.flatMap((p) => (p.bedCover !== undefined ? [p.bedCover] : []))),
     gridMatrixHitsTotal,
     gridSubCutoffHitsTotal,
     warnings,

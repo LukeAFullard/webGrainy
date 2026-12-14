@@ -268,6 +268,11 @@ export interface SedimentStatsReport {
   extra?: import('../modules/grainStatsExtra.js').ExtraGrainStats;
   /** Human-readable caveats (small n, uncalibrated, mixed calibration). */
   warnings?: string[];
+  /**
+   * How the analysed area splits between counted grains, grains below the cutoff, other grains
+   * and area with no grain (AnalysisSession.getStats; see bedCover.ts).
+   */
+  bedCover?: import('../modules/bedCover.js').BedCover;
 }
 
 export interface AnalysisConfig {

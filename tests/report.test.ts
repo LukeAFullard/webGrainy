@@ -66,7 +66,7 @@ describe('printable site report', () => {
       const digits = shown!.includes('.') ? shown!.split('.')[1]!.length : 0;
       expect(shown, key).toBe(Number(value).toFixed(digits));
     }
-    for (const key of ['psd/D50', 'psd_bootstrap_ci_lo/D50', 'psd_bootstrap_ci_hi/D84', 'folk_ward/sorting_phi', 'distribution/geometric_mean_Dg', 'wentworth/gravel_pct']) {
+    for (const key of ['psd/D50', 'psd_bootstrap_ci_lo/D50', 'psd_bootstrap_ci_hi/D84', 'folk_ward/sorting_phi', 'distribution/geometric_mean_Dg', 'wentworth/gravel_pct', 'site_bed_cover/no_grain_detected_pct', 'site_bed_cover/below_cutoff_or_no_grain_pct']) {
       expect(cells.some((c) => c[1] === key), key).toBe(true);
     }
   });
