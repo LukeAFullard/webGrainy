@@ -1,6 +1,6 @@
 /** Left panel: getting-started guide, site, photo list and analysis settings. */
 import { analysisWorkingScale } from '../../modules/siteBatch.js';
-import { MULTI_SCALE_MAX_SIDE_CHOICES, SAFE_MULTI_SCALE_SIDE } from '../../modules/multiScaleFusion.js';
+import { MULTI_SCALE_MAX_SIDE_CHOICES, multiScaleModeUpscales, PULSE_MIN_UPSCALE, SAFE_MULTI_SCALE_SIDE } from '../../modules/multiScaleFusion.js';
 import { logicalCores, wasmThreadsFor } from '../../modules/onnxInference.js';
 import { backupStatus, readBackupRecords } from '../backup.js';
 import { RETENTION_CHOICES, siteExpiry, siteLastUsed, siteRetention } from '../../modules/retention.js';
@@ -282,10 +282,29 @@ export function renderSidebarHtml(state: AppState, view: SidebarView): string {
             </select>
           </label>`
           }
+          ${
+            multiScaleModeUpscales(p.multiScale)
+              ? `<label class="field-label">
+            <span class="label-row">Upscaled passes ${helpButton('multiScaleUpscale')}</span>
+            <select class="select" data-param="multiScaleUpscale">
+              <option value="bilinear" ${p.multiScaleUpscale === 'bilinear' ? 'selected' : ''}>Bilinear (default, tested)</option>
+              <option value="pulse" ${p.multiScaleUpscale === 'pulse' ? 'selected' : ''}>PULSE 2×, twice for 4× (experimental)</option>
+              <option value="pulse-bilinear" ${p.multiScaleUpscale === 'pulse-bilinear' ? 'selected' : ''}>PULSE 2×, then bilinear (experimental)</option>
+            </select>
+          </label>`
+              : ''
+          }
         </div>
         ${
           p.multiScale !== 'off' && p.multiScaleMaxSide > SAFE_MULTI_SCALE_SIDE
             ? `<div class="warning-banner" data-max-pass-warning>${esc(largePassWarning(p.multiScaleMaxSide))}</div>`
+            : ''
+        }
+        ${
+          multiScaleModeUpscales(p.multiScale) && p.multiScaleUpscale !== 'bilinear'
+            ? `<div class="field-hint" style="margin-top:6px;" data-pulse-hint>PULSE (AI upscaling, 1.4 MB download once) makes the passes larger than the photo's own pixels${
+                p.multiScaleUpscale === 'pulse' ? ', running again for passes beyond 2×' : ', with bilinear for any enlargement beyond 2×'
+              }. Passes at most ${PULSE_MIN_UPSCALE}× the photo stay bilinear, and smaller passes are unchanged. Slower, and not yet benchmarked for grain outlines: check them.</div>`
             : ''
         }
         <label class="checkbox-label" style="margin-top:8px;">

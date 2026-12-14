@@ -4,7 +4,7 @@
  * field with the wrong type, an unknown option or an out-of-range number falls back to its
  * default, so an old or hand-edited value can never break an analysis.
  */
-import { MULTI_SCALE_MAX_SIDE_CHOICES, MULTI_SCALE_MODES } from '../modules/multiScaleFusion.js';
+import { MULTI_SCALE_MAX_SIDE_CHOICES, MULTI_SCALE_MODES, MULTI_SCALE_UPSCALE_METHODS } from '../modules/multiScaleFusion.js';
 import { defaultAnalysisParams, type UiAnalysisParams } from './state.js';
 
 export const SETTINGS_KEY = 'webgrainy-analysis-settings-v1';
@@ -14,6 +14,7 @@ const OPTIONS: Partial<Record<keyof UiAnalysisParams, readonly string[]>> = {
   cpsamWeights: ['auto', 'fp16', 'int8', 'fp4'],
   scaleMode: ['auto', '1.0x', '0.5x', '0.25x'],
   multiScale: ['off', ...MULTI_SCALE_MODES],
+  multiScaleUpscale: MULTI_SCALE_UPSCALE_METHODS,
 };
 
 /** Number settings chosen from a list: any other stored value falls back to the default. */

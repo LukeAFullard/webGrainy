@@ -14,6 +14,7 @@ import type {
   ModelKind,
   CpsamWeights,
   MultiScaleMode,
+  MultiScaleUpscale,
   Point2D,
   ScaleMode,
   SedimentStatsReport,
@@ -69,6 +70,8 @@ export interface UiAnalysisParams {
    * MULTI_SCALE_MAX_SIDE_CHOICES; above SAFE_MULTI_SCALE_SIDE the sidebar warns).
    */
   multiScaleMaxSide: number;
+  /** "Upscaled passes": how passes larger than the photo are made (MultiScaleUpscale). */
+  multiScaleUpscale: MultiScaleUpscale;
   applyClahe: boolean;
   claheClipLimit: number;
   excludeBorder: boolean;
@@ -349,7 +352,7 @@ export function toAnalysisConfig(
     cpsamWeights: params.cpsamWeights,
     scaleMode: params.scaleMode,
     multiScale: params.multiScale,
-    ...(params.multiScale !== 'off' ? { multiScaleMaxSide: params.multiScaleMaxSide } : {}),
+    ...(params.multiScale !== 'off' ? { multiScaleMaxSide: params.multiScaleMaxSide, multiScaleUpscale: params.multiScaleUpscale } : {}),
     applyClahe: params.applyClahe,
     claheClipLimit: params.claheClipLimit,
     excludeBorder: params.excludeBorder,
@@ -375,6 +378,7 @@ export function defaultAnalysisParams(): UiAnalysisParams {
   scaleMode: 'auto',
   multiScale: 'off',
   multiScaleMaxSide: SAFE_MULTI_SCALE_SIDE,
+  multiScaleUpscale: 'bilinear',
   applyClahe: false,
   claheClipLimit: 2.0,
   excludeBorder: true,

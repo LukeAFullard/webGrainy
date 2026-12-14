@@ -9,11 +9,14 @@ import { photoProcessingHistory, type SiteAnalysisOptions, type SiteAnalysisRepo
 
 /**
  * A photo's multi-scale setting with its pass-size cap, e.g. "0.5x-1x-2x (max pass 6144 px)", or
- * "off". Analyses from before the cap could be changed always used SAFE_MULTI_SCALE_SIDE.
+ * "off", with the PULSE upscaling method when PULSE made a pass (bilinear, the default, is not
+ * named). Analyses from before the cap could be changed always used SAFE_MULTI_SCALE_SIDE.
  */
 export function multiScaleSettingLabel(prov: AnalysisProvenance | undefined | null): string {
   if (prov?.multiScale === undefined) return 'off';
-  return `${prov.multiScale} (max pass ${prov.multiScaleMaxSide ?? SAFE_MULTI_SCALE_SIDE} px)`;
+  const upscale =
+    prov.multiScaleUpscale === 'pulse' ? ', PULSE upscaling' : prov.multiScaleUpscale === 'pulse-bilinear' ? ', PULSE 2× then bilinear' : '';
+  return `${prov.multiScale} (max pass ${prov.multiScaleMaxSide ?? SAFE_MULTI_SCALE_SIDE} px${upscale})`;
 }
 
 /**

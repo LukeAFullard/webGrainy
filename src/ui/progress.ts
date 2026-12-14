@@ -3,7 +3,7 @@
  * stage, a fraction and a time-left estimate. Pure (no DOM), so it is unit-tested.
  */
 
-export type ActivityStage = 'starting' | 'download' | 'model-load' | 'preprocess' | 'inference' | 'postprocess' | 'saving';
+export type ActivityStage = 'starting' | 'download' | 'model-load' | 'preprocess' | 'upscale' | 'inference' | 'postprocess' | 'saving';
 
 export interface ActivityState {
   photoIndex: number; // 1-based
@@ -22,6 +22,9 @@ export interface ActivityState {
   msPerTile: number | null;
   tileSamples: number;
   postPercent: number;
+  /** PULSE upscaling of a multi-scale pass: the engine's message and fraction (0..1). */
+  upscaleMessage?: string;
+  upscaleFraction?: number;
   /** Multi-scale pass info (1-based), when running a multi-scale pyramid. */
   scaleIndex?: number;
   scaleTotal?: number;
@@ -88,6 +91,8 @@ export function applyEvent(s: ActivityState, stage: string, detail: unknown, now
       return d?.['phase'] === 'create-session' ? { ...s, stage: 'model-load', modelId: String(d?.['modelId'] ?? s.modelId) } : s;
     case 'preprocess':
       return { ...s, stage: 'preprocess' };
+    case 'upscale':
+      return { ...s, ...scaleFields, stage: 'upscale', upscaleMessage: str(d, 'message') ?? s.upscaleMessage ?? '', upscaleFraction: num(d, 'fraction') ?? 0 };
     case 'inference': {
       const done = num(d, 'completedTiles');
       const total = num(d, 'totalTiles');
@@ -166,6 +171,10 @@ export function describeActivity(s: ActivityState): ActivityView {
     case 'starting':
     case 'preprocess':
       detail = 'Preparing the photo…';
+      break;
+    case 'upscale':
+      fraction = s.upscaleFraction !== undefined && s.upscaleFraction > 0 ? s.upscaleFraction : null;
+      detail = `${s.upscaleMessage || 'Upscaling with PULSE…'}${scaleTag}`;
       break;
     case 'download':
       fraction = s.dlTotal > 0 ? s.dlLoaded / s.dlTotal : null;
