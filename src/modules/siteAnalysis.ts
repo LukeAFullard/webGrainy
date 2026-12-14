@@ -19,6 +19,7 @@ import { detectionLimitPx, effectiveMinBaxisPx } from './grainSize.js';
 import { DEFAULT_SITE_OPTIONS } from './siteOptions.js';
 export { grainStatsWeight } from './siteStatsWeights.js';
 import { aspectRatioCounts } from './histograms.js';
+import { computeBedCover, poolBedCover } from './bedCover.js';
 import { median, getStatisticalBasisLabel, type PreparedGrain, type PreparedPhoto, computeVirtualWolmanHits, buildPooledArrays, getGrainSize, computeSiteWentworth, siteCutoffReason } from './sitePooling.js';
 import { type SitePhotoInput, type SiteAnalysisOptions, type SiteAnalysisReport, SITE_BIBLIOGRAPHIC_CITATIONS } from './siteTypes.js';
 import { calibrateSiteInterval, computeBinomialCi, runBootstrap, computeJackknife, computeConvergence, MIN_PHOTOS_FOR_RELIABLE_CI } from './siteUncertainty.js';
@@ -212,6 +213,18 @@ export function analyzeSite(
       postCutoffGrains.push(g);
     }
 
+    // Bed cover, pixel by pixel on the analysed area, with this site's cutoffs.
+    const bedCover = computeBedCover(
+      res.masks,
+      res.width,
+      res.height,
+      validBedMask.valid,
+      new Set(postCutoffGrains.map((g) => g.id)),
+      subCutoffGrainIds,
+      sWork,
+      mmPerPx,
+    );
+
     excludedTruncationCount += photoTruncCount;
     excludedTruncationAreaMm2 += photoTruncAreaMm2;
 
@@ -262,6 +275,7 @@ export function analyzeSite(
       ...(sampledBedAreaMm2 !== undefined ? { sampledBedAreaMm2 } : {}),
       clastPackingPct,
       exposedMatrixPct,
+      bedCover,
       gridGrainHits,
       gridMatrixHits,
       gridSubCutoffHits,
@@ -450,6 +464,7 @@ export function analyzeSite(
       outlierPhotos,
     },
     perPhoto,
+    bedCover: poolBedCover(preparedPhotos.flatMap((p) => (p.bedCover !== undefined ? [p.bedCover] : []))),
     gridMatrixHitsTotal,
     gridSubCutoffHitsTotal,
     warnings,

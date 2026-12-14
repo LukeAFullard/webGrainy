@@ -6,6 +6,7 @@ import type { GrainMorphometrics } from '../types/index.js';
 import { effectiveMinBaxisPx } from './grainSize.js';
 import { extraStatsCsvRows } from './grainStatsExtra.js';
 import { computeExtendedMorphometrics, type ExtendedGrainMorphometrics } from './morphometricsExt.js';
+import { bedCoverCsvRows } from './bedCover.js';
 import { baseExportMetadata, csvBlob, csvCell, metadataCommentLines, metadataSummaryRows } from './provenance.js';
 import { filterGrainsByRoiAndExclusion } from './roiAndRectify.js';
 import { filterBorderGrains } from './sedimentStats.js';
@@ -250,6 +251,7 @@ export function exportSiteSummaryCsv(
     lines.push(`jackknife,se_D50,${numCell(report.jackknife.seD50)},${report.unit}`);
     lines.push(`jackknife,se_D84,${numCell(report.jackknife.seD84)},${report.unit}`);
   }
+  if (report.bedCover) lines.push(...bedCoverCsvRows(report.bedCover, 'site_bed_cover'));
   // One row per photo: <photo label>|<field>.
   const jk = new Map((report.jackknife?.perPhoto ?? []).map((j) => [j.photoId, j]));
   const conv = new Map(report.convergence.map((c) => [c.photoId, c]));
@@ -264,6 +266,10 @@ export function exportSiteSummaryCsv(
       ['sampled_bed_area_mm2', p.sampledBedAreaMm2, 'mm2'],
       ['clast_packing_pct', p.clastPackingPct, '%'],
       ['exposed_matrix_pct', p.exposedMatrixPct, '%'],
+      ['bed_cover_counted_grains_pct', p.bedCover?.countedPct, '%'],
+      ['bed_cover_below_cutoff_grains_pct', p.bedCover?.belowCutoffPct, '%'],
+      ['bed_cover_other_uncounted_grains_pct', p.bedCover?.otherGrainsPct, '%'],
+      ['bed_cover_no_grain_detected_pct', p.bedCover?.noGrainPct, '%'],
       ['D16', p.D16, report.unit],
       ['D50', p.D50, report.unit],
       ['D84', p.D84, report.unit],

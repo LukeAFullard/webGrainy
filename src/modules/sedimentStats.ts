@@ -3,6 +3,7 @@ import { weightedPsdPercentiles } from './percentiles.js';
 import { grainSizeIn } from './grainSize.js';
 import { buildContourGeoJson, buildContourSvg, encodeMaskPng } from './exportFormats.js';
 import { computeExtraGrainStats, extraStatsCsvRows } from './grainStatsExtra.js';
+import { bedCoverCsvRows } from './bedCover.js';
 import type {
   FolkWardStats,
   GrainMorphometrics,
@@ -504,6 +505,7 @@ export function summaryCsvRows(report: SedimentStatsReport): string[] {
   }
 
   if (report.extra) lines.push(...extraStatsCsvRows(report.extra, report.unit));
+  if (report.bedCover) lines.push(...bedCoverCsvRows(report.bedCover));
   return lines;
 }
 

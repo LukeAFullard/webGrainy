@@ -45,7 +45,8 @@ import {
   csvCell,
   metadataSummaryRows,
 } from './provenance.js';
-import { filterGrainsByRoiAndExclusion, type ExclusionFilterResult, type RoiExclusionConfig } from './roiAndRectify.js';
+import { buildValidBedMask, filterGrainsByRoiAndExclusion, type ExclusionFilterResult, type RoiExclusionConfig } from './roiAndRectify.js';
+import { computeBedCover, type BedCover } from './bedCover.js';
 
 function cloneGrain(grain: GrainMorphometrics): GrainMorphometrics {
   return {
@@ -138,6 +139,7 @@ export class AnalysisSession {
     roiFilter?: ExclusionFilterResult | null;
     fabric?: FabricRoseStats;
     sizeHistograms?: Map<string, SizeHistogram>;
+    bedCover?: Map<string, BedCover>;
   } = {};
   private readonly listeners = new Set<(session: AnalysisSession) => void>();
 
@@ -316,19 +318,52 @@ export class AnalysisSession {
   ): SedimentStatsReport {
     const minBaxisPx = Math.max(0, cutoffs?.minBaxisPx ?? 0);
     const minSizeMm = Math.max(0, cutoffs?.minSizeMm ?? 0);
+    const bedCover = this.getBedCover(sizeMetric, { minBaxisPx, minSizeMm });
     if (sizeMetric === 'bAxis' && minBaxisPx === 0 && minSizeMm === 0) {
-      return this.stats;
+      return { ...this.stats, bedCover };
     }
     if (sizeMetric === 'minFeret') {
       this.ensureFeret();
     }
-    return computeSedimentStats(this.getStatsGrains(), {
-      excludeBorder: this.excludeBorder,
-      sizeMetric,
-      minBaxisPx,
-      minSizeMm,
-      calibrated: this.calibration !== undefined,
-    });
+    return {
+      ...computeSedimentStats(this.getStatsGrains(), {
+        excludeBorder: this.excludeBorder,
+        sizeMetric,
+        minBaxisPx,
+        minSizeMm,
+        calibrated: this.calibration !== undefined,
+      }),
+      bedCover,
+    };
+  }
+
+  /**
+   * Bed cover (see bedCover.ts): how the analysed area (inside the ROI, outside exclusions)
+   * splits between grains that count in the statistics, grains below the size cutoffs, other
+   * grains left out (photo edge, mostly outside the ROI) and area with no grain. Cached.
+   */
+  getBedCover(sizeMetric: SizeMetric = 'bAxis', cutoffs?: { minBaxisPx?: number; minSizeMm?: number }): BedCover {
+    const minBaxisPx = Math.max(0, cutoffs?.minBaxisPx ?? 0);
+    const minSizeMm = Math.max(0, cutoffs?.minSizeMm ?? 0);
+    const key = `${sizeMetric}|${minBaxisPx}|${minSizeMm}`;
+    const cache = (this.derivedCache.bedCover ??= new Map());
+    let cover = cache.get(key);
+    if (cover === undefined) {
+      const wi = this.workingImage;
+      const counted = new Set(this.statsGrainsForSummaries(sizeMetric, { minBaxisPx, minSizeMm }).map((g) => g.id));
+      const below = new Set(
+        filterBorderGrains(this.getStatsGrains(), this.excludeBorder)
+          .filter((g) => !counted.has(g.id))
+          .map((g) => g.id),
+      );
+      const valid =
+        this.roiConfig === undefined
+          ? null
+          : (this.getRoiFilterResult()?.validBedMask ?? buildValidBedMask(wi.width, wi.height, wi.effectiveScaleFactor, this.roiConfig)).valid;
+      cover = computeBedCover(this.workingMasks, wi.width, wi.height, valid, counted, below, wi.effectiveScaleFactor, this.calibration?.mmPerPx);
+      cache.set(key, cover);
+    }
+    return cover;
   }
 
   getCalibration(): CalibrationResult | undefined {

@@ -319,6 +319,13 @@ export const HELP_TOPICS = {
     default: 'On: "Tidy outlines after analysis" is ticked',
     when: 'Keep it on. On the 40 held-out test images it changed about 0.005% of the pixels and left outline agreement and the median D50 error unchanged or slightly better, but on very fine gravel (grains of 15–30 px) it can move D50 by a few percent. Untick it only to see or export the models\' raw outlines (as the original ImageGrains software gives them); like the other analysis settings, it applies from the next analysis. See METHODS, section 6.',
   },
+  bedCover: {
+    title: 'Bed cover',
+    group: 'Site statistics',
+    what: 'How the analysed area (inside the ROI and outside exclusions; the whole photo without an ROI) is split, counted pixel by pixel on the grain outlines: grains that count in the statistics, detected grains below the size cutoff, other detected grains left out (touching the photo edge, or mostly outside the ROI), and area where no grain was detected. The left-over area is sand and fines, grains too small to resolve, gaps and shadows between grains, and any grain the model missed.',
+    default: 'Always shown; the site value weights each photo by its analysed area.',
+    when: 'Use "below the cutoff + no grain detected" as an upper estimate of how much of the bed surface is finer than the cutoff, e.g. to report that a share of the bed is sand or fine gravel the photo cannot measure. It is an area of the visible surface, not a share by count or weight, and shadows and missed grains inflate it: check the outlines. Exported in the summary CSV and JSON (bed_cover rows).',
+  },
 } as const satisfies Record<string, HelpTopic>;
 
 export type HelpKey = keyof typeof HELP_TOPICS;

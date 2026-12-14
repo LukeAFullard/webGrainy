@@ -4,6 +4,7 @@
  */
 import type { FolkWardStats, PsdPercentiles, SizeMetric, WentworthProportions } from '../types/index.js';
 import type { ExtraGrainStats } from './grainStatsExtra.js';
+import type { BedCover } from './bedCover.js';
 import type { FabricRoseStats, WentworthBin } from './morphometricsExt.js';
 import type { AnalysisSession } from './pipelineController.js';
 import type { RoiExclusionConfig } from './roiAndRectify.js';
@@ -235,6 +236,8 @@ export interface PerPhotoSiteBreakdown {
   sampledBedAreaMm2?: number;
   clastPackingPct: number;
   exposedMatrixPct: number;
+  /** Analysed area split between counted grains, grains below the cutoff, other grains and no grain (bedCover.ts). */
+  bedCover?: BedCover;
   gridGrainHits: number;
   gridMatrixHits: number;
   gridSubCutoffHits: number;
@@ -303,6 +306,8 @@ export interface SiteAnalysisReport {
   convergence: ConvergencePoint[];
   adequacy: SampleAdequacyReport;
   perPhoto: PerPhotoSiteBreakdown[];
+  /** Bed cover of the included photos together, weighted by analysed area (poolBedCover). */
+  bedCover?: BedCover | null;
   gridMatrixHitsTotal: number;
   gridSubCutoffHitsTotal: number;
   warnings: string[];
