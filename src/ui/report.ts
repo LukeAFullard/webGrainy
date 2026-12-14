@@ -470,7 +470,8 @@ ${
     <thead><tr><th colspan="2">Bed cover (share of the analysed area, ${esc(formatAnalysedArea(r.bedCover))})</th></tr></thead>
     <tr><th>Counted grains</th><td>${num(r.bedCover.countedPct, 'site_bed_cover/counted_grains_pct', 1)}%</td></tr>
     <tr><th>Grains below the size cutoff</th><td>${num(r.bedCover.belowCutoffPct, 'site_bed_cover/below_cutoff_grains_pct', 1)}%</td></tr>
-    <tr><th>Other grains not counted (photo edge, mostly outside the ROI)</th><td>${num(r.bedCover.otherGrainsPct, 'site_bed_cover/other_uncounted_grains_pct', 1)}%</td></tr>
+    <tr><th>Grains touching the photo edge (not counted)</th><td>${num(r.bedCover.edgeGrainsPct, 'site_bed_cover/edge_grains_pct', 1)}%</td></tr>
+    <tr><th>Grains mostly outside the ROI (not counted)</th><td>${num(r.bedCover.outsideRoiGrainsPct, 'site_bed_cover/outside_roi_grains_pct', 1)}%</td></tr>
     <tr><th>No grain detected</th><td>${num(r.bedCover.noGrainPct, 'site_bed_cover/no_grain_detected_pct', 1)}%</td></tr>
   </table>
   <p class="cap">Counted pixel by pixel inside the ROI and outside exclusions, photos weighted by analysed area. No grain detected is sand and fines, grains too small to resolve, gaps and shadows between grains, and any missed grain; with the grains below the cutoff (${num(r.bedCover.belowCutoffPct + r.bedCover.noGrainPct, 'site_bed_cover/below_cutoff_or_no_grain_pct', 1)}% together) it is an upper estimate of the bed surface finer than the cutoff, by visible area.</p>`

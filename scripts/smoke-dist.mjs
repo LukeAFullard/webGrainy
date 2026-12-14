@@ -370,15 +370,17 @@ try {
     await page.waitForTimeout(300);
     if ((await page.locator('.flag-item.active').count()) !== 1) fail(`Flagged list: the inspected grain is not marked (${await page.locator('.flag-item.active').count()} marked, list open: ${await page.locator('details.flag-list[open]').count()})`);
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'flagged.png') });
-    // Bed cover (share of the analysed area): four shares that add up to 100%.
+    // Bed cover (share of the analysed area): five shares that add up to 100%; this ROI leaves
+    // every grain out, so the grains reaching into it count as mostly outside the ROI.
     {
       const block = page.locator('[data-bed-cover]').first();
       if ((await block.count()) === 0) fail('no Bed cover block on the dashboard');
       const shares = (await block.locator('td').allInnerTexts()).map((t) => Number.parseFloat(t));
       const total = shares.reduce((a, b) => a + b, 0);
-      if (shares.length !== 4 || Math.abs(total - 100) > 0.3) fail(`Bed cover shares ${shares.join(' / ')} do not add up to 100%`);
+      if (shares.length !== 5 || Math.abs(total - 100) > 0.3) fail(`Bed cover shares ${shares.join(' / ')} do not add up to 100%`);
+      if (!(shares[3] > 0)) fail(`Bed cover: no area from grains mostly outside the ROI (${shares.join(' / ')})`);
       if (process.env.SMOKE_SHOTS) await block.screenshot({ path: join(process.env.SMOKE_SHOTS, 'bed-cover.png') });
-      console.log(`ok: Bed cover with the ROI (counted / below cutoff / other / no grain: ${shares.join(' / ')}%)`);
+      console.log(`ok: Bed cover with the ROI (counted / below cutoff / photo edge / outside ROI / no grain: ${shares.join(' / ')}%)`);
     }
     console.log(`ok: Flagged list (${groups.join('; ')}), Prev flagged`);
     await page.click('details.flag-list > summary');

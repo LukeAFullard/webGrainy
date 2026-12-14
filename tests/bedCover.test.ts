@@ -28,7 +28,7 @@ function makeSession(): AnalysisSession {
   });
 }
 
-const sum = (c: BedCover): number => c.countedPct + c.belowCutoffPct + c.otherGrainsPct + c.noGrainPct;
+const sum = (c: BedCover): number => c.countedPct + c.belowCutoffPct + c.edgeGrainsPct + c.outsideRoiGrainsPct + c.noGrainPct;
 
 describe('bed cover', () => {
   it('splits the whole photo pixel by pixel without an ROI', () => {
@@ -37,7 +37,8 @@ describe('bed cover', () => {
     expect(c.analysedAreaPx).toBe(40000);
     expect(c.countedPct).toBeCloseTo(((1600 + 2500 + 900) / 40000) * 100, 9); // grain 5 is counted without an ROI
     expect(c.belowCutoffPct).toBeCloseTo((64 / 40000) * 100, 9);
-    expect(c.otherGrainsPct).toBeCloseTo((900 / 40000) * 100, 9); // grain 4 at the edge
+    expect(c.edgeGrainsPct).toBeCloseTo((900 / 40000) * 100, 9); // grain 4 at the edge
+    expect(c.outsideRoiGrainsPct).toBe(0);
     expect(c.noGrainPct).toBeCloseTo(((40000 - 1600 - 2500 - 64 - 900 - 900) / 40000) * 100, 9);
     expect(sum(c)).toBeCloseTo(100, 9);
     // No cutoff: the small grain counts.
@@ -60,7 +61,8 @@ describe('bed cover', () => {
     const analysed = 40000 - 2500;
     expect(c.analysedAreaPx).toBeCloseTo(analysed, -1);
     const grain5Inside = 900 - 400;
-    expect(c.otherGrainsPct).toBeCloseTo(((900 + grain5Inside) / c.analysedAreaPx) * 100, 1);
+    expect(c.edgeGrainsPct).toBeCloseTo((900 / c.analysedAreaPx) * 100, 1);
+    expect(c.outsideRoiGrainsPct).toBeCloseTo((grain5Inside / c.analysedAreaPx) * 100, 1);
     expect(c.countedPct).toBeCloseTo(((1600 + 2500) / c.analysedAreaPx) * 100, 1);
     expect(sum(c)).toBeCloseTo(100, 9);
     // Calibrated: the area in mm² too.
@@ -75,6 +77,8 @@ describe('bed cover', () => {
     expect(site.countedPct).toBeCloseTo(c.countedPct, 9);
     expect(site.belowCutoffPct).toBeCloseTo(c.belowCutoffPct, 9);
     expect(site.noGrainPct).toBeCloseTo(c.noGrainPct, 9);
+    expect(site.edgeGrainsPct).toBeCloseTo(c.edgeGrainsPct, 9);
+    expect(site.outsideRoiGrainsPct).toBeCloseTo(c.outsideRoiGrainsPct, 9);
     expect(report.bedCover!.noGrainPct).toBeCloseTo(c.noGrainPct, 9);
     return exportSiteSummaryCsv(report).text().then((csv) => {
       expect(csv).toContain('site_bed_cover,no_grain_detected_pct,');
@@ -83,8 +87,8 @@ describe('bed cover', () => {
   });
 
   it('pools photos weighted by analysed area', () => {
-    const a: BedCover = { analysedAreaPx: 100, analysedAreaMm2: 300, countedPct: 50, belowCutoffPct: 10, otherGrainsPct: 0, noGrainPct: 40 };
-    const b: BedCover = { analysedAreaPx: 900, analysedAreaMm2: 100, countedPct: 90, belowCutoffPct: 0, otherGrainsPct: 0, noGrainPct: 10 };
+    const a: BedCover = { analysedAreaPx: 100, analysedAreaMm2: 300, countedPct: 50, belowCutoffPct: 10, edgeGrainsPct: 0, outsideRoiGrainsPct: 0, noGrainPct: 40 };
+    const b: BedCover = { analysedAreaPx: 900, analysedAreaMm2: 100, countedPct: 90, belowCutoffPct: 0, edgeGrainsPct: 0, outsideRoiGrainsPct: 0, noGrainPct: 10 };
     const p = poolBedCover([a, b])!;
     // Weighted by mm² (both calibrated): 300 vs 100.
     expect(p.noGrainPct).toBeCloseTo((40 * 300 + 10 * 100) / 400, 9);
@@ -97,14 +101,16 @@ describe('bed cover', () => {
   });
 
   it('rejects masks of the wrong size', () => {
-    expect(() => computeBedCover(new Int32Array(3), 2, 2, null, new Set(), new Set(), 1)).toThrow(RangeError);
+    expect(() => computeBedCover(new Int32Array(3), 2, 2, null, new Set(), new Set(), new Set(), 1)).toThrow(RangeError);
   });
 
   it('renders the dashboard block', () => {
-    const c: BedCover = { analysedAreaPx: 1e6, analysedAreaMm2: 2.5e6, countedPct: 61.25, belowCutoffPct: 3.5, otherGrainsPct: 5, noGrainPct: 30.25 };
+    const c: BedCover = { analysedAreaPx: 1e6, analysedAreaMm2: 2.5e6, countedPct: 61.25, belowCutoffPct: 3.5, edgeGrainsPct: 3, outsideRoiGrainsPct: 2, noGrainPct: 30.25 };
     const html = renderBedCoverHtml(c, 'site');
     expect(html).toContain('2.50 m²');
     expect(html).toContain('No grain detected (left over)');
+    expect(html).toContain('Grains touching the photo edge (not counted)</th><td>3.0%');
+    expect(html).toContain('Grains mostly outside the ROI (not counted)</th><td>2.0%');
     expect(html).toContain('30.3%');
     expect(html).toContain('<strong>33.8%</strong>');
     expect(renderBedCoverHtml(null, 'photo')).toBe('');

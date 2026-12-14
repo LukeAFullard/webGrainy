@@ -149,6 +149,8 @@ export function analyzeSite(
     const borderFiltered = filterBorderGrains(res.grains, excludeBorder);
 
     let preCutoffGrains: GrainMorphometrics[];
+    /** Grains inside the ROI (all grains without one), before the border rule. */
+    let inRoiGrains: readonly GrainMorphometrics[];
     let validBedMask: ValidBedMask;
     let sampledBedAreaPx: number;
     let sampledBedAreaMm2: number | undefined;
@@ -170,6 +172,7 @@ export function analyzeSite(
       );
       const kept = new Set(borderFiltered.map((g) => g.id));
       preCutoffGrains = roiRes.includedGrains.filter((g) => kept.has(g.id));
+      inRoiGrains = roiRes.includedGrains;
       validBedMask = roiRes.validBedMask;
       sampledBedAreaPx = roiRes.sampledBedAreaPx;
       sampledBedAreaMm2 = roiRes.sampledBedAreaMm2;
@@ -177,6 +180,7 @@ export function analyzeSite(
       exposedMatrixPct = roiRes.exposedMatrixPct;
     } else {
       preCutoffGrains = borderFiltered;
+      inRoiGrains = res.grains;
       validBedMask = buildValidBedMask(res.width, res.height, sWork, {
         exclusionPolygons: [],
         exclusionStrokes: [],
@@ -214,6 +218,7 @@ export function analyzeSite(
     }
 
     // Bed cover, pixel by pixel on the analysed area, with this site's cutoffs.
+    const keptIds = new Set(borderFiltered.map((g) => g.id));
     const bedCover = computeBedCover(
       res.masks,
       res.width,
@@ -221,6 +226,7 @@ export function analyzeSite(
       validBedMask.valid,
       new Set(postCutoffGrains.map((g) => g.id)),
       subCutoffGrainIds,
+      new Set(inRoiGrains.filter((g) => !keptIds.has(g.id)).map((g) => g.id)),
       sWork,
       mmPerPx,
     );

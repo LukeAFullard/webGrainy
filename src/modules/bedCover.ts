@@ -16,16 +16,18 @@ export interface BedCover {
   countedPct: number;
   /** % covered by detected grains below the size cutoff. */
   belowCutoffPct: number;
-  /** % covered by other detected grains left out of the statistics (touching the photo edge, or mostly outside the ROI). */
-  otherGrainsPct: number;
+  /** % covered by grains touching the photo edge, left out of the statistics (size unknown: cut off by the frame). */
+  edgeGrainsPct: number;
+  /** % covered by the inside parts of grains left out as mostly outside the ROI or in an exclusion. */
+  outsideRoiGrainsPct: number;
   /** % where no grain was detected. */
   noGrainPct: number;
 }
 
 /**
  * Splits the analysed area of a `width` × `height` working label mask. `valid` (1 = analysed
- * pixel; null = every pixel) is on the same grid. Grain ids in `counted` / `belowCutoff` take
- * those categories; any other grain id is "other". `effectiveScaleFactor` converts working px to
+ * pixel; null = every pixel) is on the same grid. Grain ids in `counted` / `belowCutoff` /
+ * `edge` take those categories; any other grain id was left out by the ROI or an exclusion. `effectiveScaleFactor` converts working px to
  * original-photo px; `mmPerPx` (original photo) adds the area in mm².
  */
 export function computeBedCover(
@@ -35,24 +37,27 @@ export function computeBedCover(
   valid: Uint8Array | null,
   counted: ReadonlySet<number>,
   belowCutoff: ReadonlySet<number>,
+  edge: ReadonlySet<number>,
   effectiveScaleFactor: number,
   mmPerPx?: number,
 ): BedCover {
   const n = width * height;
   if (masks.length !== n) throw new RangeError(`Mask length ${masks.length} does not match ${width}x${height}.`);
   if (valid !== null && valid.length !== n) throw new RangeError(`Analysed-area mask length ${valid.length} does not match ${width}x${height}.`);
-  // Category per grain id (0 = other, 1 = counted, 2 = below cutoff), as an array for speed.
+  // Category per grain id (0 = outside the ROI, 1 = counted, 2 = below cutoff, 3 = photo edge),
+  // as an array for speed.
   let maxId = 0;
-  for (const id of counted) if (id > maxId) maxId = id;
-  for (const id of belowCutoff) if (id > maxId) maxId = id;
+  for (const set of [counted, belowCutoff, edge]) for (const id of set) if (id > maxId) maxId = id;
   const cat = new Uint8Array(maxId + 1);
+  for (const id of edge) if (id > 0) cat[id] = 3;
   for (const id of belowCutoff) if (id > 0) cat[id] = 2;
   for (const id of counted) if (id > 0) cat[id] = 1;
 
   let total = 0;
   let nCounted = 0;
   let nBelow = 0;
-  let nOther = 0;
+  let nEdge = 0;
+  let nOutside = 0;
   for (let i = 0; i < n; i++) {
     if (valid !== null && valid[i] === 0) continue;
     total++;
@@ -61,7 +66,8 @@ export function computeBedCover(
     const c = id <= maxId ? cat[id]! : 0;
     if (c === 1) nCounted++;
     else if (c === 2) nBelow++;
-    else nOther++;
+    else if (c === 3) nEdge++;
+    else nOutside++;
   }
   const s = effectiveScaleFactor > 0 && Number.isFinite(effectiveScaleFactor) ? effectiveScaleFactor : 1;
   const analysedAreaPx = total / (s * s);
@@ -71,8 +77,9 @@ export function computeBedCover(
     ...(mmPerPx !== undefined && Number.isFinite(mmPerPx) && mmPerPx > 0 ? { analysedAreaMm2: analysedAreaPx * mmPerPx * mmPerPx } : {}),
     countedPct: pct(nCounted),
     belowCutoffPct: pct(nBelow),
-    otherGrainsPct: pct(nOther),
-    noGrainPct: total > 0 ? pct(total - nCounted - nBelow - nOther) : 0,
+    edgeGrainsPct: pct(nEdge),
+    outsideRoiGrainsPct: pct(nOutside),
+    noGrainPct: total > 0 ? pct(total - nCounted - nBelow - nEdge - nOutside) : 0,
   };
 }
 
@@ -92,7 +99,8 @@ export function poolBedCover(covers: readonly BedCover[]): BedCover | null {
     ...(inMm ? { analysedAreaMm2: total } : {}),
     countedPct: mean((c) => c.countedPct),
     belowCutoffPct: mean((c) => c.belowCutoffPct),
-    otherGrainsPct: mean((c) => c.otherGrainsPct),
+    edgeGrainsPct: mean((c) => c.edgeGrainsPct),
+    outsideRoiGrainsPct: mean((c) => c.outsideRoiGrainsPct),
     noGrainPct: mean((c) => c.noGrainPct),
   };
 }
@@ -105,7 +113,8 @@ export function bedCoverCsvRows(c: BedCover, section = 'bed_cover'): string[] {
     ...(c.analysedAreaMm2 !== undefined ? [`${section},analysed_area_mm2,${num(c.analysedAreaMm2)},mm2`] : []),
     `${section},counted_grains_pct,${num(c.countedPct)},%`,
     `${section},below_cutoff_grains_pct,${num(c.belowCutoffPct)},%`,
-    `${section},other_uncounted_grains_pct,${num(c.otherGrainsPct)},%`,
+    `${section},edge_grains_pct,${num(c.edgeGrainsPct)},%`,
+    `${section},outside_roi_grains_pct,${num(c.outsideRoiGrainsPct)},%`,
     `${section},no_grain_detected_pct,${num(c.noGrainPct)},%`,
     `${section},below_cutoff_or_no_grain_pct,${num(c.belowCutoffPct + c.noGrainPct)},%`,
   ];

@@ -339,8 +339,8 @@ export class AnalysisSession {
 
   /**
    * Bed cover (see bedCover.ts): how the analysed area (inside the ROI, outside exclusions)
-   * splits between grains that count in the statistics, grains below the size cutoffs, other
-   * grains left out (photo edge, mostly outside the ROI) and area with no grain. Cached.
+   * splits between grains that count in the statistics, grains below the size cutoffs, grains
+   * touching the photo edge, grains mostly outside the ROI and area with no grain. Cached.
    */
   getBedCover(sizeMetric: SizeMetric = 'bAxis', cutoffs?: { minBaxisPx?: number; minSizeMm?: number }): BedCover {
     const minBaxisPx = Math.max(0, cutoffs?.minBaxisPx ?? 0);
@@ -351,16 +351,16 @@ export class AnalysisSession {
     if (cover === undefined) {
       const wi = this.workingImage;
       const counted = new Set(this.statsGrainsForSummaries(sizeMetric, { minBaxisPx, minSizeMm }).map((g) => g.id));
-      const below = new Set(
-        filterBorderGrains(this.getStatsGrains(), this.excludeBorder)
-          .filter((g) => !counted.has(g.id))
-          .map((g) => g.id),
-      );
+      const inRoi = this.getStatsGrains();
+      const kept = filterBorderGrains(inRoi, this.excludeBorder);
+      const below = new Set(kept.filter((g) => !counted.has(g.id)).map((g) => g.id));
+      const keptIds = new Set(kept.map((g) => g.id));
+      const edge = new Set(inRoi.filter((g) => !keptIds.has(g.id)).map((g) => g.id));
       const valid =
         this.roiConfig === undefined
           ? null
           : (this.getRoiFilterResult()?.validBedMask ?? buildValidBedMask(wi.width, wi.height, wi.effectiveScaleFactor, this.roiConfig)).valid;
-      cover = computeBedCover(this.workingMasks, wi.width, wi.height, valid, counted, below, wi.effectiveScaleFactor, this.calibration?.mmPerPx);
+      cover = computeBedCover(this.workingMasks, wi.width, wi.height, valid, counted, below, edge, wi.effectiveScaleFactor, this.calibration?.mmPerPx);
       cache.set(key, cover);
     }
     return cover;
