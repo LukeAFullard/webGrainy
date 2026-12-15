@@ -47,7 +47,12 @@ export interface ReportOptions {
   includeShapeFabric: boolean;
   /** Include the convergence and leave-one-photo-out charts. */
   includeUncertainty: boolean;
+  /** Size classes of the size-distribution charts and tables: 1 φ, ½ φ, or both. */
+  sizeClasses: ReportSizeClasses;
 }
+
+export type ReportSizeClasses = 'both' | '1' | '0.5';
+const SIZE_CLASSES: readonly ReportSizeClasses[] = ['both', '1', '0.5'];
 
 export const DEFAULT_REPORT_OPTIONS: ReportOptions = {
   photoOverlay: 'outlines',
@@ -55,6 +60,7 @@ export const DEFAULT_REPORT_OPTIONS: ReportOptions = {
   includePhotos: true,
   includeShapeFabric: true,
   includeUncertainty: true,
+  sizeClasses: 'both',
 };
 
 const OVERLAYS: readonly ReportPhotoOverlay[] = ['outlines', 'wentworth', 'counted', 'none'];
@@ -69,6 +75,7 @@ export function sanitizeReportOptions(raw: unknown): ReportOptions {
     includePhotos: bool('includePhotos'),
     includeShapeFabric: bool('includeShapeFabric'),
     includeUncertainty: bool('includeUncertainty'),
+    sizeClasses: SIZE_CLASSES.includes(o['sizeClasses'] as ReportSizeClasses) ? (o['sizeClasses'] as ReportSizeClasses) : DEFAULT_REPORT_OPTIONS.sizeClasses,
   };
 }
 
@@ -93,7 +100,10 @@ export interface ReportInput {
   /** Min/max calibration scale across included photos (mm/px), when calibrated. */
   resolutionRangeMmPerPx?: [number, number];
   psdSvg: string;
+  /** Size distribution in 1 φ classes (light theme SVG), when calibrated. */
   histogramSvg: string | null;
+  /** The same in ½ φ classes. */
+  halfPhiHistogramSvg?: string | null;
   photos: ReportPhoto[];
   /** Report options (defaults when omitted). */
   options?: ReportOptions;
@@ -107,6 +117,9 @@ export interface ReportInput {
 }
 
 const fmt = (v: number, digits = 2): string => (Number.isFinite(v) ? v.toFixed(digits) : '–');
+
+/** A size-class bound in mm (powers of √2): whole numbers as such, else 3 significant digits. */
+const classMm = (v: number): string => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(3))));
 
 /**
  * Makes the Print button work when the report is opened as a file (from the results .zip or a
@@ -190,6 +203,7 @@ export function reportDocument(title: string, footerText: string, body: string):
   .chart svg, .chart img { width: 100%; height: auto; display: block; }
   .fig-table { display: grid; grid-template-columns: 11fr 8fr; gap: 14px; align-items: start; }
   .fig-hist { max-width: 115mm; margin: 6px auto 0; }
+  table.classes { font-size: 7.5pt; } table.classes td, table.classes th { padding: 2px 4px; white-space: nowrap; }
   .cap { font-size: 8pt; color: var(--muted); margin: 4px 0 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
   table { border-collapse: collapse; width: 100%; font-size: 9pt; }
@@ -270,6 +284,39 @@ export function buildSiteReportHtml(input: ReportInput): string {
   const pctRow = (key: (typeof PCTS)[number]): string => `
     <tr${key === 'D16' || key === 'D50' || key === 'D84' ? ' class="key"' : ''}><th>${key}</th><td class="n">${num(r.psd[key], `psd/${key}`)}</td>
       <td class="n">${num(r.bootstrapCi.lower[key], `psd_bootstrap_ci_lo/${key}`)} – ${num(r.bootstrapCi.upper[key], `psd_bootstrap_ci_hi/${key}`)}</td></tr>`;
+  // Size classes: chart and table per step (1 φ, ½ φ or both, see ReportOptions.sizeClasses).
+  const classSteps: Array<0.5 | 1> = opts.sizeClasses === 'both' ? [1, 0.5] : opts.sizeClasses === '0.5' ? [0.5] : [1];
+  const sizeClassesHtml = (): string => {
+    const parts = classSteps
+      .map((step) => {
+        const svg = step === 1 ? input.histogramSvg : input.halfPhiHistogramSvg;
+        const bins = step === 1 ? r.wentworthHistogram10Phi : r.wentworthHistogram05Phi;
+        if (!svg || !bins || bins.length === 0) return '';
+        const stepText = step === 1 ? '1 φ' : '½ φ';
+        const sec = step === 1 ? 'size_class_1phi' : 'size_class_05phi';
+        let finer = 0;
+        const rows = [...bins]
+          .sort((a, b) => a.mmMin - b.mmMin)
+          .map((b) => {
+            finer += b.weightPct;
+            return `<tr><td class="n">${classMm(b.mmMin)}–${classMm(b.mmMax)}</td><td class="n">${b.phiMax} to ${b.phiMin}</td><td>${esc(b.wentworthClass)}</td>
+              <td class="n">${num(b.weightPct, `${sec}/${b.label} [${b.mmMin}-${b.mmMax} mm]`, 1)}</td><td class="n">${fmt(Math.min(100, finer), 1)}</td></tr>`;
+          })
+          .join('');
+        return `<div class="fig-table" style="margin-top:8px;">
+  <figure class="chart">${svg}<figcaption class="cap">${fig()} Share of the sample in ${stepText} size classes (${esc(histogramBasisText(r.poolingMode))}).</figcaption></figure>
+  <div>
+  <table class="classes">
+    <thead><tr><th class="n">Size (mm)</th><th class="n">φ</th><th>Class</th><th class="n">%</th><th class="n">% finer</th></tr></thead>
+    ${rows}
+  </table>
+  <p class="cap">${stepText} classes, from fine to coarse; % finer is cumulative. The same values are in the site summary CSV (<code>${sec}</code>).</p>
+  </div>
+</div>`;
+      })
+      .filter((x) => x !== '');
+    return parts.length > 0 ? parts.join('') : '<p class="small">Size classes in mm need a calibrated scale.</p>';
+  };
   const x = r.extra && r.extra.n > 0 ? r.extra : null;
   const fw = r.folkWard;
   const w = r.wentworth;
@@ -441,7 +488,7 @@ ${h2('Grain-size distribution')}
 </section>
 
 <section>
-${input.histogramSvg ? `<figure class="chart fig-hist">${input.histogramSvg}<figcaption class="cap">${fig()} Share of the sample in 1 φ size classes (${esc(histogramBasisText(r.poolingMode))}).</figcaption></figure>` : '<p class="small">Size classes in mm need a calibrated scale.</p>'}
+${sizeClassesHtml()}
 </section>
 
 <section>

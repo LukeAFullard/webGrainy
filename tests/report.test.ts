@@ -45,6 +45,7 @@ describe('printable site report', () => {
     settings: [['Model', 'U-Net']],
     psdSvg: '<svg id="psd"></svg>',
     histogramSvg: '<svg id="hist"></svg>',
+    halfPhiHistogramSvg: '<svg id="hist05"></svg>',
     photos: report.perPhoto.map((p) => ({ label: p.label, validGrainCount: p.validGrainCount, D50: p.D50, outlierReasons: p.outlierReasons, outlineSvg: '<svg viewBox="0 0 1 1"><path stroke-width="1"/></svg>' })),
   });
 
@@ -69,6 +70,29 @@ describe('printable site report', () => {
     for (const key of ['psd/D50', 'psd_bootstrap_ci_lo/D50', 'psd_bootstrap_ci_hi/D84', 'folk_ward/sorting_phi', 'distribution/geometric_mean_Dg', 'wentworth/gravel_pct', 'site_bed_cover/no_grain_detected_pct', 'site_bed_cover/below_cutoff_or_no_grain_pct']) {
       expect(cells.some((c) => c[1] === key), key).toBe(true);
     }
+  });
+
+  it('shows the size classes in 1 φ and ½ φ (both by default), each with a table matching the CSV', () => {
+    expect(html).toContain('<svg id="hist"></svg>');
+    expect(html).toContain('<svg id="hist05"></svg>');
+    expect(html).toContain('Share of the sample in 1 φ size classes');
+    expect(html).toContain('Share of the sample in ½ φ size classes');
+    expect(html).toContain('data-csv="size_class_1phi/');
+    expect(html).toContain('data-csv="size_class_05phi/');
+    // Table rows: one per occupied class; the last row is 100% finer.
+    const half = html.slice(html.indexOf('½ φ size classes'));
+    const rows = half.slice(0, half.indexOf('</table>')).match(/<tr><td class="n">/g) ?? [];
+    expect(rows.length).toBe(report.wentworthHistogram05Phi.length);
+    expect(half.slice(0, half.indexOf('</table>'))).toMatch(/<td class="n">100\.0<\/td><\/tr>\s*$/);
+    const base = { site, report, generatedAt: 'x', metadata: {}, settings: [], psdSvg: '', histogramSvg: '<svg id="hist"></svg>', halfPhiHistogramSvg: '<svg id="hist05"></svg>', photos: [] };
+    const one = buildSiteReportHtml({ ...base, options: { ...DEFAULT_REPORT_OPTIONS, sizeClasses: '1' } });
+    expect(one).toContain('id="hist"');
+    expect(one).not.toContain('id="hist05"');
+    const halfOnly = buildSiteReportHtml({ ...base, options: { ...DEFAULT_REPORT_OPTIONS, sizeClasses: '0.5' } });
+    expect(halfOnly).not.toContain('id="hist"');
+    expect(halfOnly).toContain('id="hist05"');
+    expect(sanitizeReportOptions({ sizeClasses: 'nonsense' }).sizeClasses).toBe('both');
+    expect(sanitizeReportOptions({ sizeClasses: '0.5' }).sizeClasses).toBe('0.5');
   });
 
   it('is a printable page with the site, charts, photos, settings and citations', () => {
@@ -145,7 +169,7 @@ describe('printable site report', () => {
         ...base,
         shapeSvg: '<svg id="shape"></svg>',
         convergenceSvg: '<svg id="conv"></svg>',
-        options: { photoOverlay: 'outlines', photosPerRow: 2, includePhotos: false, includeShapeFabric: false, includeUncertainty: false },
+        options: { photoOverlay: 'outlines', photosPerRow: 2, includePhotos: false, includeShapeFabric: false, includeUncertainty: false, sizeClasses: 'both' },
       });
       expect(h).not.toContain('id="shape"');
       expect(h).not.toContain('id="conv"');
