@@ -123,6 +123,7 @@ export async function buildPrintableReport(
   // from the current settings or the first session in memory.
   const so = st.siteOptions;
   const hist = report.unit === 'mm' ? sizeHistogramFromWentworth(report.wentworthHistogram10Phi, 1) : null;
+  const halfHist = report.unit === 'mm' && options.sizeClasses !== '1' ? sizeHistogramFromWentworth(report.wentworthHistogram05Phi, 0.5) : null;
   const prov = siteReportProvenance(buildSiteInputs(st), report, so);
   const { detectionLimit, sizeCutoff, resolutionRangeMmPerPx } = prov;
   const singleModel = prov.models.length === 1 ? prov.models[0]! : null;
@@ -164,6 +165,8 @@ export async function buildPrintableReport(
       lightTheme: true,
     }),
     histogramSvg: hist && hist.bins.length > 0 ? renderSizeHistogramSvg(hist, true, `Size distribution (${histogramBasis(report.poolingMode)}, 1 φ classes)`) : null,
+    halfPhiHistogramSvg:
+      halfHist && halfHist.bins.length > 0 ? renderSizeHistogramSvg(halfHist, true, `Size distribution (${histogramBasis(report.poolingMode)}, ½ φ classes)`) : null,
     photos,
     options: { ...options, photoOverlay: mode },
     overlayLegend: overlayLegend(mode, classesSeen),

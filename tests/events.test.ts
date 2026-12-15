@@ -270,7 +270,8 @@ describe('form changes', () => {
     routeChange(el({ 'data-report-opt': 'photosPerRow' }, { tagName: 'SELECT', value: '1' }), ctx);
     routeChange(el({ 'data-report-opt': 'includeUncertainty' }, { tagName: 'INPUT', type: 'checkbox', checked: false }), ctx);
     routeChange(el({ 'data-report-opt': 'photoOverlay' }, { tagName: 'SELECT', value: 'bogus' }), ctx);
-    expect(store.getState().reportOptions).toEqual({ photoOverlay: 'outlines', photosPerRow: 1, includePhotos: true, includeShapeFabric: true, includeUncertainty: false });
+    routeChange(el({ 'data-report-opt': 'sizeClasses' }, { tagName: 'SELECT', value: '0.5' }), ctx);
+    expect(store.getState().reportOptions).toEqual({ photoOverlay: 'outlines', photosPerRow: 1, includePhotos: true, includeShapeFabric: true, includeUncertainty: false, sizeClasses: '0.5' });
   });
 
   it('site statistics options are saved with the site', () => {

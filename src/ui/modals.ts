@@ -418,7 +418,7 @@ export function reportOptionsHtml(state: AppState, hasSiteReport: boolean): stri
   const box = (key: string, label: string, on: boolean): string =>
     `<label class="checkbox-label"><input type="checkbox" data-report-opt="${key}" ${on ? 'checked' : ''} /> ${label}</label>`;
   return `<details class="advanced-block report-options" data-keep-open="report-options" style="margin-top:8px;">
-      <summary>Printable report options <span class="summary-note">photo overlay, layout, sections</span></summary>
+      <summary>Printable report options <span class="summary-note">photo overlay, layout, size classes, sections</span></summary>
       <div class="report-options-grid" ${hasSiteReport ? '' : 'aria-disabled="true"'}>
         <label class="field-label">Grains on the photos
           <select class="select" data-report-opt="photoOverlay">
@@ -432,6 +432,13 @@ export function reportOptionsHtml(state: AppState, hasSiteReport: boolean): stri
           <select class="select" data-report-opt="photosPerRow">
             ${opt('2', 'Two per row', o.photosPerRow === 2)}
             ${opt('1', 'One per row (large)', o.photosPerRow === 1)}
+          </select>
+        </label>
+        <label class="field-label">Size classes
+          <select class="select" data-report-opt="sizeClasses">
+            ${opt('both', '1 φ and ½ φ', o.sizeClasses === 'both')}
+            ${opt('1', '1 φ only', o.sizeClasses === '1')}
+            ${opt('0.5', '½ φ only', o.sizeClasses === '0.5')}
           </select>
         </label>
         ${box('includePhotos', 'Photos', o.includePhotos)}
